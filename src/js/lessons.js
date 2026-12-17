@@ -9,7 +9,7 @@ const try1 = (label, fn) => ({ label, fn });
 export const LESSONS = [
   {
     id: 'ui', title: 'Interfeys bilan tanishuv',
-    html: `<p>Kuryer interfeysi Postman bilan bir xil joylashgan. Ishga kirganingizda Postman'ni ochsangiz, hammasi tanish bo'ladi.</p>
+    html: `<p>NeoPost interfeysi Postman bilan bir xil joylashgan. Ishga kirganingizda Postman'ni ochsangiz, hammasi tanish bo'ladi.</p>
 <ul>
 <li><b>Chap panel (Sidebar)</b> — <b>Collections</b> (saqlangan so'rovlar), <b>Environments</b> (o'zgaruvchilar), <b>History</b> (tarix).</li>
 <li><b>Yuqori qism</b> — <b>Workspaces</b> (ish joylari), qidiruv (${C('Ctrl+K')}), Settings.</li>
@@ -165,7 +165,7 @@ Vali,vali@test.uz</pre>`,
   },
   {
     id: 'job', title: 'Ishda Postman: nimalarga tayyor bo\'lish kerak',
-    html: `<p>Kuryer'da o'rgangan hamma asosiy ishlar Postman'da aynan shunday: so'rovlar, kolleksiyalar, muhitlar, auth, skriptlar, testlar, runner, console, import/eksport.</p>
+    html: `<p>NeoPost'da o'rgangan hamma asosiy ishlar Postman'da aynan shunday: so'rovlar, kolleksiyalar, muhitlar, auth, skriptlar, testlar, runner, console, import/eksport.</p>
 <p>Postman'da qo'shimcha <b>jamoaviy va bulutli</b> imkoniyatlar bor (akkaunt bilan):</p>
 <ul><li><b>Team workspace</b> — kolleksiyalarni jamoa bilan real vaqtda ulashish, <b>Fork</b> va <b>Pull request</b>.</li>
 <li><b>Mock servers</b> — backend tayyor bo'lmasa soxta javob beruvchi server.</li>

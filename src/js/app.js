@@ -204,11 +204,11 @@ document.addEventListener('contextmenu', (e) => {
 
 /* ------------------------------------------------------------ boot */
 setupHeader();
-if (!tabs().length && !localStorage.getItem('kuryer.welcomed')) {
-  localStorage.setItem('kuryer.welcomed', '1');
+if (!tabs().length && !localStorage.getItem('neopost.welcomed')) {
+  localStorage.setItem('neopost.welcomed', '1');
   openPage('lessons', null, { preview: false });
   const c = ws().collections[0];
   if (c) openPage('collection', c.id, { preview: false });
 }
 renderAll();
-window.__kuryer = { S, renderAll };
+window.__neopost = { S, renderAll };

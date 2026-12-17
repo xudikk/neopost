@@ -49,7 +49,7 @@ function sampleWorkspace(name = 'My Workspace') {
     }),
     R('Filter comments (query params)', 'GET', '{{baseUrl}}/comments?postId=1', { params: [kv('postId', '1', { desc: 'Qaysi postning izohlari' })] }),
     R('Create post', 'POST', '{{baseUrl}}/posts', {
-      body: json({ title: 'Hello from Kuryer', body: 'Learning APIs', userId: 1 }),
+      body: json({ title: 'Hello from NeoPost', body: 'Learning APIs', userId: 1 }),
       scripts: { pre: '', post: 'pm.test("Status code is 201", function () {\n    pm.response.to.have.status(201);\n});\n\n// Javobdagi id ni environment\'ga saqlaymiz\nconst body = pm.response.json();\npm.environment.set("postId", body.id);\nconsole.log("Saved postId =", body.id);\n' },
     }),
     R('Update post (PUT)', 'PUT', '{{baseUrl}}/posts/1', { body: json({ id: 1, title: 'Updated title', body: 'Updated body', userId: 1 }) }),
@@ -78,7 +78,7 @@ const defaultSettings = () => ({
 });
 
 /* ------------------------------------------------------------ load / migrate / save */
-const KEY = 'kuryer.state.v2';
+const KEY = 'neopost.state.v2';
 function migrateV1(old) {
   const w = sampleWorkspace();
   const conv = (it) => {
@@ -97,7 +97,7 @@ function load() {
   try { s = JSON.parse(localStorage.getItem(KEY)); } catch { s = null; }
   if (!s || s.v !== 2) {
     let old = null;
-    try { old = JSON.parse(localStorage.getItem('kuryer.state.v1')); } catch { old = null; }
+    try { old = JSON.parse(localStorage.getItem('neopost.state.v1')); } catch { old = null; }
     const w = old && old.v === 1 ? migrateV1(old) : sampleWorkspace();
     s = { v: 2, workspaces: [w], ws: w.id, settings: defaultSettings(), ui: {}, lessons: {} };
   }

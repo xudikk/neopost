@@ -1,7 +1,7 @@
-# Kuryer — yengil API klient
+# NeoPost — yengil API klient
 
 Kuchsiz kompyuterlar uchun Postman'ga o'xshash API klient. Postman o'z ichiga butun Chromium
-brauzerini olib keladi (o'rnatuvchi ~150 MB, RAM 600 MB – 1 GB+). Kuryer esa Windows'ning o'zidagi
+brauzerini olib keladi (o'rnatuvchi ~150 MB, RAM 600 MB – 1 GB+). NeoPost esa Windows'ning o'zidagi
 WebView2 dvigatelidan foydalanadi: **exe 4 MB, o'rnatuvchi 1.5 MB, RAM ~200 MB**,
 ro'yxatdan o'tish va akkaunt talab qilinmaydi.
 
@@ -11,8 +11,8 @@ ro'yxatdan o'tish va akkaunt talab qilinmaydi.
 
 | Fayl | Izoh |
 |---|---|
-| `Kuryer_portable.exe` | O'rnatish shart emas — yuklab olib, ikki marta bosing |
-| `Kuryer_x.y.z_x64-setup.exe` | O'rnatuvchi (Start menyuga yorliq qo'shadi) |
+| `NeoPost_portable.exe` | O'rnatish shart emas — yuklab olib, ikki marta bosing |
+| `NeoPost_x.y.z_x64-setup.exe` | O'rnatuvchi (Start menyuga yorliq qo'shadi) |
 | `.AppImage` / `.deb` | Linux |
 | `.dmg` | macOS |
 
@@ -22,7 +22,7 @@ ro'yxatdan o'tish va akkaunt talab qilinmaydi.
 
 ## Nega aynan Postman'ga o'xshash?
 
-Kurs tugagach o'quvchilar ishda **Postman**'ni ko'radi. Shuning uchun Kuryer'ning joylashuvi, yozuvlari
+Kurs tugagach o'quvchilar ishda **Postman**'ni ko'radi. Shuning uchun NeoPost'ning joylashuvi, yozuvlari
 (inglizcha, Postman'dagidek), tez tugmalari, skript API'si (`pm.*`) va fayl formati Postman bilan bir xil:
 bu yerda o'rganilgan narsa Postman'da xuddi shunday ishlaydi. Kolleksiyalarni ikki tomonga import/eksport qilsa bo'ladi.
 
