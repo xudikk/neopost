@@ -1,0 +1,74 @@
+name: Release
+
+# "v1.0.0" kabi tag push qilinganda Windows, Linux va macOS uchun yig'ib, GitHub Release yaratadi.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-latest
+            args: ''
+          - platform: ubuntu-22.04
+            args: ''
+          - platform: macos-latest
+            args: '--target universal-apple-darwin'
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux kutubxonalari
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev libgtk-3-dev
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - run: npm ci || npm install
+
+      - name: Linux/macOS paketlarini ham yig'ish
+        if: matrix.platform != 'windows-latest'
+        shell: bash
+        run: |
+          node -e "const f='src-tauri/tauri.conf.json';const c=require('./'+f);c.bundle.targets='all';require('fs').writeFileSync(f,JSON.stringify(c,null,2))"
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: 'Kuryer ${{ github.ref_name }}'
+          releaseBody: |
+            **Windows:** `Kuryer_..._x64-setup.exe` — o'rnatuvchi, yoki `Kuryer_portable.exe` — o'rnatmasdan ishga tushadi.
+            **Linux:** `.AppImage` yoki `.deb`. **macOS:** `.dmg`.
+          releaseDraft: false
+          prerelease: false
+          args: ${{ matrix.args }}
+
+      - name: Portable exe'ni relizga qo'shish
+        if: matrix.platform == 'windows-latest' && startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp src-tauri/target/release/kuryer.exe Kuryer_portable.exe
+          gh release upload "${GITHUB_REF_NAME}" Kuryer_portable.exe --clobber

@@ -1,0 +1,45 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Kuryer",
+  "version": "1.0.0",
+  "identifier": "uz.kuryer.client",
+  "build": {
+    "frontendDist": "../src"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "Kuryer — API klient",
+        "width": 1280,
+        "height": 800,
+        "minWidth": 860,
+        "minHeight": 540,
+        "center": true,
+        "dragDropEnabled": false
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "publisher": "Kuryer",
+    "shortDescription": "Yengil API klient",
+    "longDescription": "Kuryer - kuchsiz kompyuterlar uchun yengil, Postman'ga o'xshash API klient.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper" },
+      "nsis": { "installMode": "currentUser", "languages": ["English", "Russian"] }
+    }
+  }
+}
