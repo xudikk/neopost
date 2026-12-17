@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="uz" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kuryer — API klient</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <div class="brand">
+        <svg viewBox="0 0 512 512" width="22" height="22" aria-hidden="true">
+          <rect x="16" y="16" width="480" height="480" rx="110" fill="#f0622c"/>
+          <path d="M112 262 L388 140 L318 392 L252 300 Z" fill="#fff"/>
+          <path d="M252 300 L388 140 L230 282 Z" fill="#ffd9c4"/>
+        </svg>
+        <span>Kuryer</span>
+      </div>
+      <div class="top-actions">
+        <button class="btn ghost sm" id="btn-new">+ Yangi so'rov</button>
+        <button class="btn ghost sm" id="btn-import">Import</button>
+        <div class="env-pick">
+          <span class="muted">Muhit:</span>
+          <select id="env-select" title="Faol muhit (environment)"></select>
+        </div>
+        <button class="icon-btn" id="btn-theme" title="Yorug' / qorong'i mavzu">◐</button>
+      </div>
+    </header>
+
+    <div class="main">
+      <nav class="rail">
+        <button data-panel="collections" title="Kolleksiyalar">
+          <svg viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+          <span>Kolleksiya</span>
+        </button>
+        <button data-panel="environments" title="Muhitlar (Environments)">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c3 3 3 13 0 16M12 4c-3 3-3 13 0 16"/></svg>
+          <span>Muhit</span>
+        </button>
+        <button data-panel="history" title="Tarix">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/></svg>
+          <span>Tarix</span>
+        </button>
+      </nav>
+      <aside class="sidebar" id="sidebar"></aside>
+      <div class="sidebar-resizer" id="sidebar-resizer"></div>
+      <section class="workspace">
+        <div class="tabs" id="tabs"></div>
+        <div class="editor" id="editor"></div>
+      </section>
+    </div>
+  </div>
+  <div id="overlay-root"></div>
+  <div id="toast-root"></div>
+  <script src="app.js"></script>
+</body>
+</html>
