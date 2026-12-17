@@ -1,58 +1,62 @@
 <!DOCTYPE html>
-<html lang="uz" data-theme="dark">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Kuryer — API klient</title>
-  <link rel="stylesheet" href="styles.css">
+  <title>Kuryer — API Client</title>
+  <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
   <div id="app">
-    <header class="topbar">
-      <div class="brand">
-        <svg viewBox="0 0 512 512" width="22" height="22" aria-hidden="true">
-          <rect x="16" y="16" width="480" height="480" rx="110" fill="#f0622c"/>
-          <path d="M112 262 L388 140 L318 392 L252 300 Z" fill="#fff"/>
-          <path d="M252 300 L388 140 L230 282 Z" fill="#ffd9c4"/>
-        </svg>
-        <span>Kuryer</span>
-      </div>
-      <div class="top-actions">
-        <button class="btn ghost sm" id="btn-new">+ Yangi so'rov</button>
-        <button class="btn ghost sm" id="btn-import">Import</button>
-        <div class="env-pick">
-          <span class="muted">Muhit:</span>
-          <select id="env-select" title="Faol muhit (environment)"></select>
+    <header class="hdr">
+      <div class="hdr-l">
+        <div class="logo" data-tip="Kuryer">
+          <svg viewBox="0 0 512 512" width="22" height="22"><circle cx="256" cy="256" r="240" fill="#ff6c37"/><path d="M128 262 L384 150 L322 380 L262 296 Z" fill="#fff"/><path d="M262 296 L384 150 L242 280 Z" fill="#ffd2bf"/></svg>
         </div>
-        <button class="icon-btn" id="btn-theme" title="Yorug' / qorong'i mavzu">◐</button>
+        <button class="hdr-btn" id="hdr-home" data-tip="Home" data-hint="Bosh sahifa: so'nggi ishlar va darslar">Home</button>
+        <button class="hdr-btn" id="hdr-ws">Workspaces <span class="dd-caret">▾</span></button>
+        <button class="hdr-btn" id="hdr-learn" data-hint="Postman'ni o'rganish bo'yicha o'zbekcha darslar">Bootcamp</button>
+      </div>
+      <div class="hdr-c">
+        <button class="search-box" id="hdr-search"><span class="ico-s">⌕</span><span>Search Kuryer</span><kbd>Ctrl K</kbd></button>
+      </div>
+      <div class="hdr-r">
+        <button class="hdr-icon" id="hdr-settings" data-tip="Settings" data-hint="Sozlamalar: mavzu, timeout, SSL, o'quv izohlari">
+          <svg viewBox="0 0 24 24" width="17" height="17"><path fill="none" stroke="currentColor" stroke-width="1.6" d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"/><path fill="none" stroke="currentColor" stroke-width="1.6" d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>
+        </button>
+        <button class="hdr-icon" id="hdr-theme" data-tip="Toggle theme" data-hint="Yorug' / qorong'i mavzu">
+          <svg viewBox="0 0 24 24" width="17" height="17"><path fill="none" stroke="currentColor" stroke-width="1.6" d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
+        </button>
+        <div class="avatar" data-tip="Offline mode — no account needed">K</div>
       </div>
     </header>
 
-    <div class="main">
-      <nav class="rail">
-        <button data-panel="collections" title="Kolleksiyalar">
-          <svg viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
-          <span>Kolleksiya</span>
-        </button>
-        <button data-panel="environments" title="Muhitlar (Environments)">
-          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c3 3 3 13 0 16M12 4c-3 3-3 13 0 16"/></svg>
-          <span>Muhit</span>
-        </button>
-        <button data-panel="history" title="Tarix">
-          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/></svg>
-          <span>Tarix</span>
-        </button>
-      </nav>
-      <aside class="sidebar" id="sidebar"></aside>
-      <div class="sidebar-resizer" id="sidebar-resizer"></div>
-      <section class="workspace">
-        <div class="tabs" id="tabs"></div>
-        <div class="editor" id="editor"></div>
-      </section>
+    <div class="body">
+      <aside class="sb" id="sb">
+        <div class="sb-head">
+          <button class="ws-name" id="ws-name"></button>
+          <div class="sb-head-r">
+            <button class="btn secondary sm" id="btn-new" data-hint="Yangi so'rov, kolleksiya yoki muhit yaratish (Ctrl+N)">New</button>
+            <button class="btn secondary sm" id="btn-import" data-hint="Postman kolleksiyasi, environment yoki cURL import qilish (Ctrl+O)">Import</button>
+          </div>
+        </div>
+        <div class="sb-main">
+          <nav class="rail" id="rail"></nav>
+          <div class="sb-panel" id="sb-panel"></div>
+        </div>
+      </aside>
+      <div class="sb-resizer" id="sb-resizer"></div>
+      <main class="main">
+        <div class="tabbar" id="tabbar"></div>
+        <div class="tabcontent" id="tabcontent"></div>
+        <div class="console" id="console"></div>
+      </main>
     </div>
+
+    <footer class="status" id="status"></footer>
   </div>
   <div id="overlay-root"></div>
   <div id="toast-root"></div>
-  <script src="app.js"></script>
+  <script type="module" src="js/app.js"></script>
 </body>
 </html>
