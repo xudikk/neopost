@@ -56,9 +56,9 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tagName: ${{ github.ref_name }}
-          releaseName: 'Kuryer ${{ github.ref_name }}'
+          releaseName: 'NeoPost ${{ github.ref_name }}'
           releaseBody: |
-            **Windows:** `Kuryer_..._x64-setup.exe` — o'rnatuvchi, yoki `Kuryer_portable.exe` — o'rnatmasdan ishga tushadi.
+            **Windows:** `NeoPost_..._x64-setup.exe` — o'rnatuvchi, yoki `NeoPost_portable.exe` — o'rnatmasdan ishga tushadi.
             **Linux:** `.AppImage` yoki `.deb`. **macOS:** `.dmg`.
           releaseDraft: false
           prerelease: false
@@ -70,5 +70,5 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cp src-tauri/target/release/kuryer.exe Kuryer_portable.exe
-          gh release upload "${GITHUB_REF_NAME}" Kuryer_portable.exe --clobber
+          cp src-tauri/target/release/neopost.exe NeoPost_portable.exe
+          gh release upload "${GITHUB_REF_NAME}" NeoPost_portable.exe --clobber

@@ -155,7 +155,7 @@ export function exportEnvironment(env) {
   return {
     id: crypto.randomUUID(), name: env.name,
     values: env.vars.map((v) => ({ key: v.key, value: v.value, type: v.type === 'secret' ? 'secret' : 'default', enabled: v.enabled !== false })),
-    _postman_variable_scope: 'environment', _postman_exported_using: 'Kuryer/2.0',
+    _postman_variable_scope: 'environment', _postman_exported_using: 'NeoPost/2.0',
   };
 }
 export { curVal };

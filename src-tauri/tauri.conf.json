@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Kuryer",
-  "version": "2.0.0",
-  "identifier": "uz.kuryer.client",
+  "productName": "NeoPost",
+  "version": "2.0.1",
+  "identifier": "uz.neopost.client",
   "build": {
     "frontendDist": "../src"
   },
@@ -11,7 +11,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Kuryer — API klient",
+        "title": "NeoPost — API klient",
         "width": 1280,
         "height": 800,
         "minWidth": 860,
@@ -27,9 +27,9 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
-    "publisher": "Kuryer",
+    "publisher": "NeoPost",
     "shortDescription": "Yengil API klient",
-    "longDescription": "Kuryer - kuchsiz kompyuterlar uchun yengil, Postman'ga o'xshash API klient.",
+    "longDescription": "NeoPost - kuchsiz kompyuterlar uchun yengil, Postman'ga o'xshash API klient.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

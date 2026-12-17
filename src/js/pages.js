@@ -131,7 +131,7 @@ export function renderHome(t, root) {
   const recent = w.history.slice(0, 6);
   const pg = h('div', { class: 'home' });
   root.append(pg);
-  pg.append(h('h1', null, 'Welcome to ', w.name), h('div', { class: 'muted' }, 'Kuryer — lightweight API client with the familiar Postman workflow.'));
+  pg.append(h('h1', null, 'Welcome to ', w.name), h('div', { class: 'muted' }, 'NeoPost — lightweight API client with the familiar Postman workflow.'));
   pg.append(h('div', { class: 'grid' },
     h('div', { class: 'card' }, h('h3', null, '🚀 Send your first request'), h('p', null, 'Open a new tab, enter a URL and click Send.'), h('div', null, h('button', { class: 'btn primary sm', onclick: () => openNewRequest() }, 'New HTTP request'))),
     h('div', { class: 'card' }, h('h3', null, '📁 Create a collection'), h('p', null, 'Group your requests, share auth and variables.'), h('div', null, h('button', { class: 'btn secondary sm', onclick: () => newCollection() }, 'Create collection'))),

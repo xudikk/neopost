@@ -405,5 +405,5 @@ pub fn run() {
             write_file
         ])
         .run(tauri::generate_context!())
-        .expect("Kuryer failed to start");
+        .expect("NeoPost failed to start");
 }

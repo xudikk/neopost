@@ -1,8 +1,8 @@
 {
-  "name": "kuryer",
+  "name": "neopost",
   "private": true,
-  "version": "2.0.0",
-  "description": "Kuryer - yengil API klient (Postman muqobili)",
+  "version": "2.0.1",
+  "description": "NeoPost - yengil API klient (Postman muqobili)",
   "scripts": {
     "tauri": "tauri",
     "dev": "tauri dev",

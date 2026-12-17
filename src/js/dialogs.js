@@ -54,7 +54,7 @@ export function importText(text) {
     (json.environments || []).forEach((e) => w.environments.push(importEnvironment(e)));
     changed(); render(); return 'data dump';
   }
-  throw new Error('Unsupported format. Supported: Postman Collection v2.0/v2.1, Postman Environment, cURL, Kuryer backup.');
+  throw new Error('Unsupported format. Supported: Postman Collection v2.0/v2.1, Postman Environment, cURL, NeoPost backup.');
 }
 export async function importDialog() {
   const ta = h('textarea', { style: { width: '100%', minHeight: '90px', fontFamily: 'var(--mono)', fontSize: '12px' }, placeholder: 'Paste cURL, Raw text or URL...' });
@@ -77,7 +77,7 @@ export async function importDialog() {
   zone.ondrop = (e) => { e.preventDefault(); zone.classList.remove('over'); addFiles(e.dataTransfer.files); };
   await openModal({
     title: 'Import', cls: 'lg', body: [ta, zone,
-      h('div', { class: 'dim', style: { fontSize: '11.5px' } }, 'Supported: Postman Collection v2.0 / v2.1, Postman Environment, cURL, Kuryer backup'),
+      h('div', { class: 'dim', style: { fontSize: '11.5px' } }, 'Supported: Postman Collection v2.0 / v2.1, Postman Environment, cURL, NeoPost backup'),
       S.settings.hints ? h('div', { class: 'uz-note' }, 'O\'qituvchi bergan Postman kolleksiyasini (.json) shu yerga tashlang yoki cURL buyrug\'ini yuqoriga joylang.') : null],
     buttons: [{ label: 'Cancel', value: null }, { label: 'Import', primary: true, onClick: (close) => {
       try {
@@ -213,16 +213,16 @@ export function settingsDialog(start = 'general') {
         ['Toggle Console', 'Ctrl + Alt + C'], ['Settings', 'Ctrl + ,'], ['Beautify JSON body', 'Ctrl + B'], ['Find in response', 'Ctrl + F'], ['Rename (sidebar)', 'Ctrl + E'], ['Toggle comment (scripts)', 'Ctrl + /']];
       body.append(h('table', { class: 'kbd-table' }, K.map(([a, k]) => h('tr', null, h('td', null, a), h('td', null, h('kbd', null, k))))));
     } else if (sec === 'data') {
-      body.append(row('Export data', 'Barcha workspace, kolleksiya, muhitlarni bitta faylga zaxiralash.', h('button', { class: 'btn secondary sm', onclick: () => saveToFile('kuryer-backup.json', JSON.stringify({ v: 2, workspaces: S.workspaces.map((w) => ({ ...w, tabs: [], activeTab: null })) }, null, 1)) }, 'Export Data')),
+      body.append(row('Export data', 'Barcha workspace, kolleksiya, muhitlarni bitta faylga zaxiralash.', h('button', { class: 'btn secondary sm', onclick: () => saveToFile('neopost-backup.json', JSON.stringify({ v: 2, workspaces: S.workspaces.map((w) => ({ ...w, tabs: [], activeTab: null })) }, null, 1)) }, 'Export Data')),
         row('Import data', 'Zaxira faylini yoki Postman fayllarini import qilish.', h('button', { class: 'btn secondary sm', onclick: () => importDialog() }, 'Import Data')),
         row('Restore sample workspace', 'Namunaviy "Bootcamp" workspace qo\'shish.', h('button', { class: 'btn secondary sm', onclick: () => { const w = sampleWorkspace('Bootcamp Workspace'); S.workspaces.push(w); S.ws = w.id; changed(); render(); toast('Sample workspace added', 'ok'); } }, 'Add sample')),
         row('Clear cookies', 'Barcha saqlangan cookie\'larni o\'chirish.', h('button', { class: 'btn secondary sm', onclick: () => { if (isDesktop) invoke('cookies_clear', { domain: null }); toast('Cookies cleared'); } }, 'Clear')),
         row('Delete all data', 'Hamma narsani o\'chirib, boshlang\'ich holatga qaytarish.', h('button', { class: 'btn danger sm', onclick: async () => { if (await confirmBox('Delete all data?', 'All workspaces, collections, environments and history will be permanently deleted.', 'Delete all')) { localStorage.clear(); location.reload(); } } }, 'Delete')));
     } else {
-      body.append(h('div', { style: { padding: '10px 0', lineHeight: 1.8 } }, h('h3', { style: { margin: 0 } }, 'Kuryer 2.0'),
+      body.append(h('div', { style: { padding: '10px 0', lineHeight: 1.8 } }, h('h3', { style: { margin: 0 } }, 'NeoPost 2.0.1'),
         h('div', { class: 'muted' }, 'Lightweight API client with the Postman workflow. Native Rust networking + system WebView2.'),
         h('div', { class: 'muted' }, 'Collections are compatible with Postman Collection v2.1 format.'),
-        h('div', { class: 'uz-note' }, 'Kuryer kuchsiz kompyuterli o\'quvchilar uchun yaratilgan: bu yerda o\'rganilgan hamma narsa Postman\'da xuddi shunday ishlaydi.')));
+        h('div', { class: 'uz-note' }, 'NeoPost kuchsiz kompyuterli o\'quvchilar uchun yaratilgan: bu yerda o\'rganilgan hamma narsa Postman\'da xuddi shunday ishlaydi.')));
     }
   };
   draw();

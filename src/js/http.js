@@ -5,7 +5,7 @@ import { runScript } from './sandbox.js';
 
 export const RAW_TYPES = { text: 'Text', javascript: 'JavaScript', json: 'JSON', html: 'HTML', xml: 'XML' };
 export const RAW_CT = { json: 'application/json', text: 'text/plain', xml: 'application/xml', html: 'text/html', javascript: 'application/javascript' };
-export const USER_AGENT = 'KuryerRuntime/2.0.0';
+export const USER_AGENT = 'NeoPostRuntime/2.0.1';
 
 /** Postman'dagi "hidden headers" — avtomatik qo'shiladigan headerlar */
 export function autoHeaders(req, chain, ctx) {

@@ -363,7 +363,7 @@ export async function runScript(env) {
   function req(m) {
     if (m === 'uuid') return { v4: uuid };
     if (m === 'chai') return { expect };
-    throw new Error(`Cannot find module '${m}'. Kuryer'da faqat 'uuid' va 'chai' mavjud.`);
+    throw new Error(`Cannot find module '${m}'. NeoPost'da faqat 'uuid' va 'chai' mavjud.`);
   }
   const legacy = env.response ? {
     responseBody: env.response.isBase64 ? '' : env.response.body,
