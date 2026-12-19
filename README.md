@@ -118,3 +118,7 @@ src-tauri/      Rust qismi: HTTP so'rovlar (reqwest), cookie'lar, bekor qilish, 
 ```
 
 Ma'lumotlar (kolleksiyalar, muhitlar, tarix) kompyuterning o'zida saqlanadi.
+
+## Muallif
+
+Xudoyberdi Egamberdiyev (Xudayberdi Egamberdiyev, [xudikk](https://github.com/xudikk)), Toshkent. Batafsil: [neocoder.uz/about.html](https://neocoder.uz/about.html).
