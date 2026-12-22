@@ -1,7 +1,8 @@
 // Javob paneli: Body (Pretty/Raw/Preview), Cookies, Headers, Test Results
 import { h, fmtSize, fmtMs, escHtml, utf8ToB64, copyText, STATUS_INFO, statusText, debounce, bus } from './util.js';
 import { S, persist } from './store.js';
-import { codeView } from './editor.js';
+import { bigView } from './bigview.js';
+import { formatJson, parseKeepingBigInts, queryJson } from './json.js';
 import { toast, dropdown } from './widgets.js';
 import { errorHint } from './http.js';
 
@@ -22,6 +23,19 @@ function hoverPop(el, build) {
   el.addEventListener('mouseleave', () => { clearTimeout(tm); hidePop(); });
 }
 
+/** Javob tili va pretty matni bir marta hisoblanadi (katta JSON'da qayta parse qilinmaydi) */
+const langCache = new WeakMap(); const prettyCache = new WeakMap();
+const langOf = (res) => { if (!langCache.has(res)) langCache.set(res, res.isBase64 ? 'text' : detectLang(res.contentType, res.body)); return langCache.get(res); };
+function prettyOf(res, lang) {
+  let c = prettyCache.get(res);
+  if (!c) prettyCache.set(res, c = {});
+  if (c[lang] == null) {
+    c[lang] = res.body;
+    if (lang === 'json' && langOf(res) === 'json') c[lang] = formatJson(res.body);
+    else if ((lang === 'xml' || lang === 'html') && res.body.length < 3000000) c[lang] = prettyXml(res.body);
+  }
+  return c[lang];
+}
 function detectLang(ct, text) {
   ct = (ct || '').toLowerCase();
   if (ct.includes('json') || /^\s*[[{]/.test(text)) { try { JSON.parse(text); return 'json'; } catch { /* json emas */ } }
@@ -43,6 +57,8 @@ function prettyXml(xml) {
 export function renderResponse(t) {
   const pane = t.ui && t.ui.res;
   if (!pane) return;
+  if (t.ui.view) { t.ui.view.destroy(); t.ui.view = null; }
+  t.focusFind = null;
   pane.innerHTML = '';
   const head = h('div', { class: 'res-head' });
   pane.append(head);
@@ -120,7 +136,7 @@ export function renderResponse(t) {
   head.append(h('div', { class: 'res-meta' }, netEl, stEl, timeEl, sizeEl,
     h('button', { class: 'btn tertiary sm', hint: 'Javobni faylga saqlash', onclick: async () => {
       const { saveToFile } = await import('./dialogs.js');
-      const lang = detectLang(res.contentType, res.body);
+      const lang = langOf(res);
       const ext = res.isBase64 ? ((res.contentType.split('/')[1] || 'bin').split(';')[0].replace('svg+xml', 'svg')) : { json: 'json', html: 'html', xml: 'xml', javascript: 'js' }[lang] || 'txt';
       saveToFile('response.' + ext, res.body, res.isBase64);
     } }, 'Save Response')));
@@ -167,19 +183,20 @@ export function renderResponse(t) {
   const ct = (res.contentType || '').toLowerCase();
   const isImage = ct.startsWith('image/');
   const isHtml = ct.includes('html');
-  const autoLang = detectLang(ct, text);
+  const autoLang = langOf(res);
   if (!t.resLang || t.resLangFor !== res) { t.resLang = autoLang; t.resLangFor = res; }
   const lang = t.resLang;
   if (res.isBase64 && t.resView !== 'preview') t.resView = 'preview';
-  const pretty = () => {
-    if (res._pretty && res._prettyLang === lang) return res._pretty;
-    let out = text;
-    if (lang === 'json') { try { out = JSON.stringify(JSON.parse(text), null, 4); } catch { out = text; } }
-    else if (lang === 'xml' || lang === 'html') { try { out = text.length < 500000 ? prettyXml(text) : text; } catch { out = text; } }
-    res._pretty = out; res._prettyLang = lang;
-    return out;
-  };
-  const findInp = h('input', { type: 'search', placeholder: 'Find in response', style: { width: '180px', padding: '3px 8px' } });
+  const pretty = () => prettyOf(res, lang);
+  const findInp = h('input', { type: 'search', placeholder: 'Find in response', style: { width: '170px', padding: '3px 8px' } });
+  const findCnt = h('span', { class: 'dim find-cnt' });
+  const canFilter = autoLang === 'json' && lang === 'json' && t.resView === 'pretty';
+  const filterInp = h('input', { type: 'text', class: 'json-filter', spellcheck: 'false', placeholder: 'Filter: data[0].name  ·  $..id  ·  [?(@.price > 10)]', value: t.resFilter || '',
+    hint: 'JSONPath filtri: javobdan faqat kerakli qismini ko\'rsatadi. Masalan: items[*].name yoki [?(@.id == 5)]' });
+  let filtered = null; let parsed = null;
+  const shownText = () => (filtered != null ? filtered : pretty());
+  const showCnt = ({ count, cur }) => { findCnt.textContent = findInp.value ? `${cur}/${count}` : ''; };
+  const step = (dir) => { if (t.ui.view) showCnt(t.ui.view.step(dir)); };
   const wrapOn = S.settings.wrapResponse;
   const tools = h('div', { class: 'res-tools' },
     h('div', { class: 'seg', hint: 'Pretty — formatlangan, Raw — xom matn, Preview — HTML/rasm ko\'rinishi' }, [['pretty', 'Pretty'], ['raw', 'Raw'], ['preview', 'Preview']].map(([v, l]) =>
@@ -187,9 +204,12 @@ export function renderResponse(t) {
     t.resView === 'pretty' ? dropdown({ value: lang, options: [['json', 'JSON'], ['xml', 'XML'], ['html', 'HTML'], ['text', 'Text'], ['javascript', 'JavaScript']].map(([value, label]) => ({ value, label })), onChange: (v) => { t.resLang = v; renderResponse(t); } }) : null,
     t.resView !== 'preview' ? h('button', { class: 'icon-btn' + (wrapOn ? ' on' : ''), tip: 'Wrap lines', onclick: () => { S.settings.wrapResponse = !wrapOn; persist(); renderResponse(t); } }, '↵') : null,
     h('span', { class: 'spacer' }),
-    t.resView !== 'preview' ? findInp : null,
-    h('button', { class: 'icon-btn', tip: 'Copy response body', onclick: () => copyText(t.resView === 'pretty' ? pretty() : res.body, toast) }, '⧉'));
+    t.resView !== 'preview' ? [findInp, findCnt,
+      h('button', { class: 'icon-btn', tip: 'Previous match (Shift+Enter)', onclick: () => step(-1) }, '↑'), h('button', { class: 'icon-btn', tip: 'Next match (Enter)', onclick: () => step(1) }, '↓')] : null,
+    h('button', { class: 'icon-btn', tip: 'Copy response body', onclick: () => copyText(t.resView === 'pretty' ? shownText() : res.body, toast) }, '⧉'));
   pane.append(tools);
+  const filterErr = h('span', { class: 'filter-err' });
+  if (canFilter) pane.append(h('div', { class: 'res-filter' }, filterInp, filterErr));
   const body = h('div', { class: 'res-body' });
   pane.append(body);
 
@@ -200,23 +220,32 @@ export function renderResponse(t) {
     else { const fr = h('iframe', { sandbox: '' }); fr.srcdoc = isHtml ? res.body : `<pre style="font:12px monospace;white-space:pre-wrap">${escHtml(res.body)}</pre>`; body.append(fr); }
     return;
   }
-  const shown = t.resView === 'pretty' ? pretty() : text;
-  if (!shown) { body.append(h('div', { class: 'res-empty' }, 'Response body is empty')); return; }
-  const paint = (q) => {
-    body.innerHTML = '';
-    if (q) {
-      const lower = shown.toLowerCase(); const ql = q.toLowerCase();
-      let out = ''; let i = 0; let n = 0; let j;
-      while ((j = lower.indexOf(ql, i)) >= 0 && n < 5000) { out += escHtml(shown.slice(i, j)) + '<mark>' + escHtml(shown.slice(j, j + q.length)) + '</mark>'; i = j + q.length; n++; }
-      const pre = h('pre', { class: 'cv-pre selectable' + (wrapOn ? ' wrap' : ''), html: out + escHtml(shown.slice(i)) });
-      body.append(h('div', { class: 'cv' }, pre));
-      const first = pre.querySelector('mark'); if (first) { first.classList.add('cur'); first.scrollIntoView({ block: 'center' }); }
-      findInp.title = n + ' matches';
-    } else body.append(codeView(shown, t.resView === 'pretty' ? lang : 'text', { wrap: wrapOn || t.resView === 'raw', gutter: t.resView === 'pretty' }));
+  if (!text) { body.append(h('div', { class: 'res-empty' }, 'Response body is empty')); return; }
+  const paint = () => {
+    if (t.ui.view) t.ui.view.destroy();
+    body.innerHTML = ''; body.scrollTop = 0;
+    const isPretty = t.resView === 'pretty';
+    t.ui.view = bigView(isPretty ? shownText() : text, isPretty ? lang : 'text', body, { wrap: wrapOn || t.resView === 'raw', gutter: isPretty });
+    body.append(t.ui.view.el);
+    if (findInp.value) showCnt(t.ui.view.search(findInp.value)); else findCnt.textContent = '';
   };
-  paint('');
-  findInp.oninput = debounce(() => paint(findInp.value), 200);
-  t.focusFind = () => findInp.focus();
+  const applyFilter = () => {
+    const q = (t.resFilter || '').trim();
+    filtered = null; filterErr.textContent = '';
+    if (q && canFilter) {
+      try {
+        const r = queryJson(parsed || (parsed = parseKeepingBigInts(text)), q);
+        if (r.found) filtered = JSON.stringify(r.value, null, 4); else filterErr.textContent = 'No matches';
+        if (r.found && r.count > 1) filterErr.textContent = `${r.count} matches`;
+      } catch (e) { filterErr.textContent = e.message; }
+    }
+    paint();
+  };
+  applyFilter();
+  filterInp.oninput = debounce(() => { t.resFilter = filterInp.value; applyFilter(); }, 250);
+  findInp.oninput = debounce(() => showCnt(t.ui.view.search(findInp.value)), 200);
+  findInp.onkeydown = (e) => { if (e.key === 'Enter' && !e.ctrlKey) { e.preventDefault(); step(e.shiftKey ? -1 : 1); } if (e.key === 'Escape') { findInp.value = ''; showCnt(t.ui.view.search('')); } };
+  t.focusFind = () => { findInp.focus(); findInp.select(); };
 }
 
 export function parseSetCookie(str) {

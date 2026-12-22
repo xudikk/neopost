@@ -3,7 +3,8 @@ import { h, METHODS, clone, bus, copyText, isDesktop, invoke, uid } from './util
 import { S, ws, persist, findNode, syncParamsFromUrl, syncUrlFromParams, syncPathVars, effectiveAuth, makeVarCtx, changed, emptyAuth } from './store.js';
 import { varInput, kvTable, dropdown, toast, menuAt, openModal } from './widgets.js';
 import { codeEditor } from './editor.js';
-import { executeRequest, autoHeaders, RAW_TYPES, buildPayload, genCode, SNIPPET_LANGS, parseCurl, cancelHttp } from './http.js';
+import { beautifyJson } from './json.js';
+import { executeRequest, autoHeaders, RAW_TYPES, buildPayload, genCode, SNIPPET_LANGS, parseCurl, fetchOAuthToken } from './http.js';
 import { markDirty, saveTab, makePermanent, render } from './tabs.js';
 import { renderResponse } from './resview.js';
 
@@ -200,7 +201,7 @@ const AUTH_UZ = {
   apikey: 'API kalit header yoki query param sifatida yuboriladi (masalan X-API-Key).',
   bearer: 'Eng ko\'p ishlatiladigan usul: login qilib olingan JWT tokenni "Authorization: Bearer <token>" headerida yuborish.',
   basic: 'Login va parol base64 ko\'rinishida "Authorization: Basic ..." headerida yuboriladi.',
-  oauth2: 'OAuth 2.0 access token. Tayyor tokenni joylang — u headerga qo\'shiladi.',
+  oauth2: 'OAuth 2.0 access token headerga qo\'shiladi. Tayyor tokenni joylang yoki pastdagi maydonlarni to\'ldirib "Get New Access Token" ni bosing.',
 };
 export function renderAuth(t, box, ctxFn, chain, a, isRequest, dirty) {
   const types = isRequest || chain.length ? AUTH_TYPES : AUTH_TYPES.filter(([v]) => v !== 'inherit');
@@ -219,8 +220,27 @@ export function renderAuth(t, box, ctxFn, chain, a, isRequest, dirty) {
     else if (a.type === 'basic') right.append(h('div', { class: 'form-grid' }, vfield('Username', 'username', 'Username'), vfield('Password', 'password', 'Password', true)));
     else if (a.type === 'apikey') right.append(h('div', { class: 'form-grid' }, vfield('Key', 'apiKey', 'Key'), vfield('Value', 'apiValue', 'Value'),
       h('div', { class: 'lbl' }, 'Add to'), dropdown({ value: a.apiIn, cls: 'boxed', options: [{ value: 'header', label: 'Header' }, { value: 'query', label: 'Query Params' }], onChange: (v) => { a.apiIn = v; dirty(); } })));
-    else if (a.type === 'oauth2') right.append(h('div', { class: 'form-grid' }, vfield('Access Token', 'oauthToken', 'Access Token'), vfield('Header Prefix', 'oauthPrefix', 'Bearer')),
-      h('div', { class: 'uz-note', style: { marginTop: '12px' } }, 'To\'liq OAuth oqimi (Get New Access Token) bu versiyada yo\'q — tokenni login so\'rovidan olib, shu yerga yoki {{token}} o\'zgaruvchisiga joylang.'));
+    else if (a.type === 'oauth2') {
+      const pick = (label, key, def, options) => [h('div', { class: 'lbl' }, label), dropdown({ value: a[key] || def, cls: 'boxed', options: options.map(([value, l]) => ({ value, label: l })), onChange: (v) => { a[key] = v; dirty(); drawRight(); } })];
+      const note = h('span', { class: 'muted' });
+      const btn = h('button', { class: 'btn orange', hint: 'Token serveriga so\'rov yuborib, access token oladi va yuqoridagi maydonga qo\'yadi', onclick: async () => {
+        btn.disabled = true; note.textContent = 'Requesting token...';
+        try {
+          const r = await fetchOAuthToken(a, ctxFn());
+          a.oauthToken = r.token; dirty(); drawRight();
+          toast('Token received' + (r.expiresIn ? ` (expires in ${r.expiresIn} s)` : ''), 'ok');
+        } catch (e) { btn.disabled = false; note.textContent = ''; toast('Could not get token: ' + e.message, 'err'); }
+      } }, 'Get New Access Token');
+      right.append(h('div', { class: 'form-grid' }, vfield('Access Token', 'oauthToken', 'Access Token'), vfield('Header Prefix', 'oauthPrefix', 'Bearer')),
+        h('div', { class: 'f-label', style: { margin: '16px 0 8px' } }, 'CONFIGURE NEW TOKEN'),
+        h('div', { class: 'form-grid' },
+          pick('Grant type', 'oauthGrant', 'client_credentials', [['client_credentials', 'Client Credentials'], ['password', 'Password Credentials']]),
+          vfield('Access Token URL', 'oauthTokenUrl', 'https://example.com/oauth/token'), vfield('Client ID', 'oauthClientId', 'Client ID'), vfield('Client Secret', 'oauthClientSecret', 'Client Secret', true),
+          a.oauthGrant === 'password' ? [vfield('Username', 'oauthUser', 'Username'), vfield('Password', 'oauthPass', 'Password', true)] : null,
+          vfield('Scope', 'oauthScope', 'e.g. read:org'),
+          pick('Client Authentication', 'oauthClientAuth', 'header', [['header', 'Send as Basic Auth header'], ['body', 'Send client credentials in body']])),
+        h('div', { style: { display: 'flex', gap: '10px', alignItems: 'center', marginTop: '12px' } }, btn, note));
+    }
   };
   const typeDd = dropdown({ value: a.type, cls: 'boxed', options: types.map(([value, label]) => ({ value, label })), onChange: (v) => { a.type = v; drawRight(); uz.textContent = '💡 ' + AUTH_UZ[v]; dirty(); } });
   const uz = h('div', { class: 'uz-note' }, '💡 ' + AUTH_UZ[a.type]);
@@ -243,8 +263,7 @@ function renderBody(t, box, ctxFn, dirty) {
   const doBeautify = () => {
     if (b.mode !== 'raw' || b.rawType !== 'json') return;
     try {
-      const keep = []; const src = b.raw.replace(/\{\{[^{}]+\}\}/g, (m) => { keep.push(m); return `"__KV${keep.length - 1}__"`; });
-      b.raw = JSON.stringify(JSON.parse(src), null, 4).replace(/"__KV(\d+)__"/g, (m, i) => keep[+i]);
+      b.raw = beautifyJson(b.raw);
       editor && editor.setValue(b.raw); dirty();
     } catch (e) { toast('Invalid JSON: ' + e.message, 'err'); }
   };
@@ -371,11 +390,12 @@ export async function send(t, { download = false } = {}) {
   if (!r.url.trim()) { toast('Enter a URL to send the request', 'err'); if (ui.url) ui.url.focus(); return; }
   makePermanent(t);
   const token = uid();
-  t.loading = token; t.response = null; t.result = null;
+  const ac = new AbortController();
+  t.loading = token; t.abort = ac; t.response = null; t.result = null;
   if (ui.send && t.id === ws().activeTab) ui.send.textContent = 'Cancel';
   renderResponse(t);
   const nodeChain = chainOf(t);
-  const res = await executeRequest({ req: r, chain: nodeChain, nodeId: t.refId, onStart: (p) => { t.payloadId = p.id; } });
+  const res = await executeRequest({ req: r, chain: nodeChain, nodeId: t.refId, signal: ac.signal });
   if (t.loading !== token) return;
   t.loading = false;
   t.result = res;
@@ -394,11 +414,11 @@ export async function send(t, { download = false } = {}) {
   }
 }
 export function cancel(t) {
-  cancelHttp(t.payloadId);
+  if (t.abort) t.abort.abort();
   t.loading = false;
   t.result = { error: 'Request cancelled', cancelled: true, tests: [] };
   t.response = null;
-  if (ui.send) ui.send.textContent = 'Send';
+  if (ui.send && t.id === ws().activeTab) ui.send.textContent = 'Send';
   renderResponse(t);
 }
 bus.on('cancel', (t) => cancel(t));

@@ -141,17 +141,3 @@ export function codeEditor(opts) {
     focus() { ta.focus(); },
   };
 }
-
-/** Faqat o'qish uchun katta matn ko'rinishi (javob tanasi) */
-export function codeView(text, lang, { wrap = false, gutter = true } = {}) {
-  const pre = h('pre', { class: 'cv-pre selectable' + (wrap ? ' wrap' : '') });
-  pre.innerHTML = highlight(text, lang);
-  const parts = [];
-  if (gutter && !wrap) {
-    const n = text.split('\n').length;
-    let s = ''; for (let i = 1; i <= n; i++) s += i + '\n';
-    parts.push(h('div', { class: 'cv-gutter' }, s));
-  }
-  parts.push(pre);
-  return h('div', { class: 'cv' }, parts);
-}

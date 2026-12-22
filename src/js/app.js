@@ -1,9 +1,10 @@
 // Kirish nuqtasi: hammasini bog'laydi
-import { h, $, bus, methodShort } from './util.js';
-import { S, ws, persist, activeEnv, findNode, changed } from './store.js';
-import { menuAt, showMenu, dropdown, toast, closeMenu } from './widgets.js';
-import { tabs, activeTab, setActive, closeTab, closeAll, openNewRequest, openPage, tabInfo, saveTab, makePermanent } from './tabs.js';
-import { renderRail, renderSidebar, ico, startRename } from './sidebar.js';
+import { h, $, bus, methodShort, invoke } from './util.js';
+import { S, ws, persist, activeEnv, findNode, changed, loadInfo } from './store.js';
+import { menuAt, showMenu, dropdown, toast, closeMenu, openModal } from './widgets.js';
+import { tabs, activeTab, setActive, closeTab, closeAll, openNewRequest, openPage, tabInfo, saveTab, makePermanent, reopenTab } from './tabs.js';
+import { prewarm } from './sandbox.js';
+import { renderRail, renderSidebar, ico, startRename, duplicateNode, deleteNode } from './sidebar.js';
 import { renderRequestTab, send, cancel } from './reqview.js';
 import { renderContainerPage, renderEnvPage, renderHome } from './pages.js';
 import { renderRunner } from './runner.js';
@@ -35,6 +36,7 @@ function renderTabbar() {
         t.kind === 'request' ? { label: 'Duplicate Tab', action: () => openNewRequest({ ...t.req, name: t.req.name + ' Copy' }, { dirty: true }) } : null,
         { label: 'Close Tab', kbd: 'Ctrl+W', action: () => closeTab(t.id) },
         { label: 'Force Close Tab', kbd: 'Ctrl+Alt+W', action: () => closeTab(t.id, { force: true }) },
+        { label: 'Reopen Closed Tab', kbd: 'Ctrl+Shift+T', action: () => reopenTab() },
         { label: 'Close Other Tabs', action: () => closeAll(t.id) },
         { label: 'Close All Tabs', action: () => closeAll(null) },
       ]); },
@@ -176,6 +178,7 @@ document.addEventListener('keydown', (e) => {
   if (mod && k === 'enter') { e.preventDefault(); if (t && t.kind === 'request') (t.loading ? cancel(t) : send(t)); return; }
   if (mod && e.shiftKey && k === 's') { e.preventDefault(); if (t) saveTab(t, true); return; }
   if (mod && k === 's') { e.preventDefault(); if (t) saveTab(t); return; }
+  if (mod && e.shiftKey && k === 't') { e.preventDefault(); reopenTab(); return; }
   if (mod && k === 't') { e.preventDefault(); openNewRequest(); return; }
   if (mod && k === 'n') { e.preventDefault(); newDialog(); return; }
   if (mod && k === 'o') { e.preventDefault(); importDialog(); return; }
@@ -194,6 +197,10 @@ document.addEventListener('keydown', (e) => {
     setActive(list[(i + (e.shiftKey ? -1 : 1) + list.length) % list.length].id);
     return;
   }
+  if (!inField && t && t.refId && ((mod && k === 'd') || k === 'delete')) {
+    const f = findNode(t.refId);
+    if (f && t.kind !== 'runner') { e.preventDefault(); if (k === 'delete') deleteNode(f.node); else duplicateNode(f.node); return; }
+  }
   if (!inField && mod && k === 'e' && t && t.refId) { e.preventDefault(); startRename(t.refId); return; }
   if (e.key === 'F5' || (mod && ['r', 'p', 'g', 'u', 'j'].includes(k))) e.preventDefault();
   if (e.key === 'Escape') closeMenu();
@@ -204,11 +211,22 @@ document.addEventListener('contextmenu', (e) => {
 
 /* ------------------------------------------------------------ boot */
 setupHeader();
-if (!tabs().length && !localStorage.getItem('neopost.welcomed')) {
-  localStorage.setItem('neopost.welcomed', '1');
+let saveFailed = false;
+bus.on('save-error', (msg) => { if (!saveFailed) toast('Could not save data: ' + msg, 'err'); saveFailed = true; });
+bus.on('saved', () => { if (saveFailed) toast('Data saved', 'ok'); saveFailed = false; });
+if (invoke) window.__TAURI__.event.listen('app-closing', async () => { try { await persist.flush(); } finally { invoke('exit_app'); } });
+
+if (!S.ui.welcomed && !tabs().length && !localStorage.getItem('neopost.welcomed')) {
   openPage('lessons', null, { preview: false });
   const c = ws().collections[0];
   if (c) openPage('collection', c.id, { preview: false });
 }
+S.ui.welcomed = true;
+persist();
 renderAll();
+setTimeout(prewarm, 300);
+if (loadInfo.recovered) toast('Data file was damaged and has been restored from the backup');
+if (loadInfo.error) {
+  openModal({ title: 'Could not read your data', cls: 'sm', body: ['NeoPost could not open its data file, so nothing will be saved in this session. Close the app, check the file and try again.', h('div', { class: 'uz-note' }, 'Ma\'lumotlar faylini o\'qib bo\'lmadi. Uni buzib qo\'ymaslik uchun bu safar hech narsa saqlanmaydi.'), h('div', { class: 'dim selectable' }, loadInfo.error)], buttons: [{ label: 'OK', value: 'ok', primary: true }] });
+}
 window.__neopost = { S, renderAll };

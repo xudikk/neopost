@@ -45,7 +45,7 @@ export function renderSidebar() {
 }
 
 function searchHead(key, extra, ph) {
-  const inp = h('input', { type: 'search', placeholder: ph || 'Search', value: filter[key], oninput: (e) => { filter[key] = e.target.value; renderSidebar(); setTimeout(() => { const i = $('#sb-panel .sp-head input'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }); } });
+  const inp = h('input', { type: 'search', placeholder: ph || 'Search', value: filter[key], oninput: (e) => { filter[key] = e.target.value; const pos = e.target.selectionStart; renderSidebar(); const i = $('#sb-panel .sp-head input'); i.focus(); i.setSelectionRange(pos, pos); } });
   return h('div', { class: 'sp-head' }, extra, inp);
 }
 
@@ -125,6 +125,9 @@ function renameInput(node) {
 }
 export function startRename(id) { renaming = id; S.ui.panel = 'collections'; renderSidebar(); }
 
+/** Tez tugmalar (Ctrl+D, Del) uchun */
+export const duplicateNode = (node) => dup(node);
+export const deleteNode = (node) => del(node);
 function dup(node) {
   const f = findNode(node.id);
   const c = reId(clone(node));

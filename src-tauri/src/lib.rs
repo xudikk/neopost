@@ -1,73 +1,16 @@
+mod net;
+mod storage;
+
 use base64::Engine;
-use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
-use reqwest::multipart;
+use net::{do_request, Clients, HttpRequest, HttpResponse};
 use reqwest_cookie_store::{CookieStore, CookieStoreMutex};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
-
-#[derive(Deserialize)]
-struct Kv {
-    key: String,
-    value: String,
-}
-
-#[derive(Deserialize)]
-struct FormField {
-    key: String,
-    value: String,
-    /// "text" yoki "file" (file bo'lsa value = fayl yo'li)
-    #[serde(rename = "type", default)]
-    kind: String,
-    #[serde(rename = "contentType", default)]
-    content_type: String,
-}
-
-#[derive(Deserialize)]
-#[serde(tag = "mode", rename_all = "lowercase")]
-enum Body {
-    None,
-    Raw { content: String },
-    Urlencoded { fields: Vec<Kv> },
-    Formdata { fields: Vec<FormField> },
-    Binary { path: String },
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct HttpRequest {
-    id: String,
-    method: String,
-    url: String,
-    headers: Vec<Kv>,
-    body: Body,
-    timeout_ms: u64,
-    follow_redirects: bool,
-    verify_ssl: bool,
-    #[serde(default)]
-    max_redirects: Option<usize>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct HttpResponse {
-    status: u16,
-    status_text: String,
-    headers: Vec<(String, String)>,
-    body: String,
-    is_base64: bool,
-    content_type: String,
-    size: usize,
-    headers_size: usize,
-    time_ms: u128,
-    ttfb_ms: u128,
-    download_ms: u128,
-    final_url: String,
-    http_version: String,
-    remote_addr: String,
-    sent_body_size: usize,
-}
+use std::time::Duration;
+use storage::{Loaded, Storage};
+use tauri::{Emitter, Manager};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -84,173 +27,46 @@ struct CookieInfo {
 
 struct AppState {
     cookies: Arc<CookieStoreMutex>,
+    clients: Arc<Clients>,
+    storage: Arc<Storage>,
+    /// Oxirgi yozilgan cookie'lar: o'zgarmagan bo'lsa diskka tegilmaydi
+    saved_cookies: Arc<Mutex<Vec<u8>>>,
     running: Mutex<HashMap<String, tokio::task::AbortHandle>>,
+    closing: AtomicBool,
 }
 
-fn error_chain(e: &dyn std::error::Error) -> String {
-    let mut msg = e.to_string();
-    let mut src = e.source();
-    while let Some(s) = src {
-        let t = s.to_string();
-        if !msg.contains(&t) {
-            msg.push_str(": ");
-            msg.push_str(&t);
+impl AppState {
+    fn new(storage: Storage) -> Self {
+        let raw = storage.read("cookies.json").unwrap_or_default();
+        let store = cookie_store::serde::json::load_all(raw.as_slice()).unwrap_or_else(|_| CookieStore::default());
+        let cookies = Arc::new(CookieStoreMutex::new(store));
+        Self {
+            clients: Arc::new(Clients::new(cookies.clone())),
+            cookies,
+            storage: Arc::new(storage),
+            saved_cookies: Arc::new(Mutex::new(raw)),
+            running: Mutex::new(HashMap::new()),
+            closing: AtomicBool::new(false),
         }
-        src = s.source();
-    }
-    msg
-}
-
-fn looks_textual(ct: &str) -> bool {
-    let ct = ct.to_ascii_lowercase();
-    ct.starts_with("text/")
-        || ct.contains("json")
-        || ct.contains("xml")
-        || ct.contains("javascript")
-        || ct.contains("x-www-form-urlencoded")
-        || ct.contains("graphql")
-        || ct.contains("yaml")
-        || ct.contains("csv")
-}
-
-async fn do_request(cookies: Arc<CookieStoreMutex>, req: HttpRequest) -> Result<HttpResponse, String> {
-    let method = reqwest::Method::from_bytes(req.method.trim().to_uppercase().as_bytes())
-        .map_err(|_| format!("Invalid method: {}", req.method))?;
-
-    let mut builder = reqwest::Client::builder()
-        .cookie_provider(cookies)
-        .danger_accept_invalid_certs(!req.verify_ssl)
-        .redirect(if req.follow_redirects {
-            reqwest::redirect::Policy::limited(req.max_redirects.unwrap_or(10))
-        } else {
-            reqwest::redirect::Policy::none()
-        });
-    if req.timeout_ms > 0 {
-        builder = builder.timeout(Duration::from_millis(req.timeout_ms));
-    }
-    let client = builder.build().map_err(|e| error_chain(&e))?;
-
-    let mut headers = HeaderMap::new();
-    for h in &req.headers {
-        let key = h.key.trim();
-        if key.is_empty() {
-            continue;
-        }
-        let name = HeaderName::from_bytes(key.as_bytes())
-            .map_err(|_| format!("Invalid header name: {key}"))?;
-        let value = HeaderValue::from_str(h.value.trim())
-            .map_err(|_| format!("Invalid header value for: {key}"))?;
-        headers.append(name, value);
     }
 
-    let mut sent_body_size = 0usize;
-    let mut rb = client.request(method, req.url.trim()).headers(headers);
-    rb = match req.body {
-        Body::None => rb,
-        Body::Raw { content } => {
-            sent_body_size = content.len();
-            rb.body(content)
-        }
-        Body::Urlencoded { fields } => {
-            let pairs: Vec<(String, String)> =
-                fields.into_iter().map(|f| (f.key, f.value)).collect();
-            rb.form(&pairs)
-        }
-        Body::Formdata { fields } => {
-            let mut form = multipart::Form::new();
-            for f in fields {
-                if f.kind == "file" {
-                    let path = std::path::Path::new(&f.value);
-                    let bytes = std::fs::read(path)
-                        .map_err(|e| format!("Could not read file ({}): {e}", f.value))?;
-                    sent_body_size += bytes.len();
-                    let name = path
-                        .file_name()
-                        .map(|n| n.to_string_lossy().to_string())
-                        .unwrap_or_else(|| "file".into());
-                    let mut part = multipart::Part::bytes(bytes).file_name(name);
-                    if !f.content_type.is_empty() {
-                        part = part.mime_str(&f.content_type).map_err(|e| e.to_string())?;
-                    }
-                    form = form.part(f.key, part);
-                } else {
-                    sent_body_size += f.value.len();
-                    let mut part = multipart::Part::text(f.value);
-                    if !f.content_type.is_empty() {
-                        part = part.mime_str(&f.content_type).map_err(|e| e.to_string())?;
-                    }
-                    form = form.part(f.key, part);
+    fn persist_cookies(&self) {
+        let (cookies, storage, saved) =
+            (self.cookies.clone(), self.storage.clone(), self.saved_cookies.clone());
+        tauri::async_runtime::spawn_blocking(move || {
+            let mut last = saved.lock().unwrap_or_else(|e| e.into_inner());
+            let mut buf = Vec::new();
+            {
+                let store = cookies.lock().unwrap_or_else(|e| e.into_inner());
+                if cookie_store::serde::json::save_incl_expired_and_nonpersistent(&store, &mut buf).is_err() {
+                    return;
                 }
             }
-            rb.multipart(form)
-        }
-        Body::Binary { path } => {
-            let bytes = std::fs::read(&path)
-                .map_err(|e| format!("Could not read file ({path}): {e}"))?;
-            sent_body_size = bytes.len();
-            rb.body(bytes)
-        }
-    };
-
-    let started = Instant::now();
-    let resp = rb.send().await.map_err(|e| error_chain(&e))?;
-    let ttfb_ms = started.elapsed().as_millis();
-    let status = resp.status();
-    let http_version = match resp.version() {
-        reqwest::Version::HTTP_09 => "HTTP/0.9",
-        reqwest::Version::HTTP_10 => "HTTP/1.0",
-        reqwest::Version::HTTP_11 => "HTTP/1.1",
-        reqwest::Version::HTTP_2 => "HTTP/2",
-        reqwest::Version::HTTP_3 => "HTTP/3",
-        _ => "HTTP",
+            if *last != buf && storage.save("cookies.json", &buf).is_ok() {
+                *last = buf;
+            }
+        });
     }
-    .to_string();
-    let final_url = resp.url().to_string();
-    let remote_addr = resp.remote_addr().map(|a| a.to_string()).unwrap_or_default();
-    let mut headers_size = 0usize;
-    let headers: Vec<(String, String)> = resp
-        .headers()
-        .iter()
-        .map(|(k, v)| {
-            let v = String::from_utf8_lossy(v.as_bytes()).to_string();
-            headers_size += k.as_str().len() + v.len() + 4;
-            (k.as_str().to_string(), v)
-        })
-        .collect();
-    let content_type = resp
-        .headers()
-        .get("content-type")
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("")
-        .to_string();
-    let bytes = resp.bytes().await.map_err(|e| error_chain(&e))?;
-    let time_ms = started.elapsed().as_millis();
-
-    let (body, is_base64) = match std::str::from_utf8(&bytes) {
-        Ok(s) if looks_textual(&content_type) || content_type.is_empty() || !s.contains('\0') => {
-            (s.to_string(), false)
-        }
-        Err(_) if looks_textual(&content_type) => (String::from_utf8_lossy(&bytes).to_string(), false),
-        _ => (base64::engine::general_purpose::STANDARD.encode(&bytes), true),
-    };
-
-    Ok(HttpResponse {
-        status: status.as_u16(),
-        status_text: status.canonical_reason().unwrap_or("").to_string(),
-        headers,
-        body,
-        is_base64,
-        content_type,
-        size: bytes.len(),
-        headers_size,
-        time_ms,
-        ttfb_ms,
-        download_ms: time_ms.saturating_sub(ttfb_ms),
-        final_url,
-        http_version,
-        remote_addr,
-        sent_body_size,
-    })
 }
 
 #[tauri::command]
@@ -259,8 +75,8 @@ async fn send_request(
     req: HttpRequest,
 ) -> Result<HttpResponse, String> {
     let id = req.id.clone();
-    let cookies = state.cookies.clone();
-    let task = tokio::spawn(do_request(cookies, req));
+    let clients = state.clients.clone();
+    let task = tokio::spawn(async move { do_request(&clients, req).await });
     if let Ok(mut m) = state.running.lock() {
         m.insert(id.clone(), task.abort_handle());
     }
@@ -268,6 +84,7 @@ async fn send_request(
     if let Ok(mut m) = state.running.lock() {
         m.remove(&id);
     }
+    state.persist_cookies();
     match res {
         Ok(r) => r,
         Err(e) if e.is_cancelled() => Err("Request cancelled".into()),
@@ -282,6 +99,21 @@ fn cancel_request(state: tauri::State<'_, AppState>, id: String) {
             h.abort();
         }
     }
+}
+
+#[tauri::command]
+async fn state_load(state: tauri::State<'_, AppState>) -> Result<Loaded, String> {
+    state.storage.load_state()
+}
+
+#[tauri::command]
+async fn state_save(state: tauri::State<'_, AppState>, data: String) -> Result<(), String> {
+    state.storage.save("state.json", data.as_bytes())
+}
+
+#[tauri::command]
+fn exit_app(app: tauri::AppHandle) {
+    app.exit(0);
 }
 
 #[tauri::command]
@@ -318,6 +150,8 @@ fn cookie_set(state: tauri::State<'_, AppState>, url: String, raw: String) -> Re
     let url = url::Url::parse(&url).map_err(|e| e.to_string())?;
     let mut store = state.cookies.lock().unwrap();
     store.parse(&raw, &url).map_err(|e| e.to_string())?;
+    drop(store);
+    state.persist_cookies();
     Ok(())
 }
 
@@ -325,6 +159,8 @@ fn cookie_set(state: tauri::State<'_, AppState>, url: String, raw: String) -> Re
 fn cookie_delete(state: tauri::State<'_, AppState>, domain: String, path: String, name: String) {
     let mut store = state.cookies.lock().unwrap();
     store.remove(&domain, &path, &name);
+    drop(store);
+    state.persist_cookies();
 }
 
 #[tauri::command]
@@ -346,6 +182,8 @@ fn cookies_clear(state: tauri::State<'_, AppState>, domain: Option<String>) {
             }
         }
     }
+    drop(store);
+    state.persist_cookies();
 }
 
 #[tauri::command]
@@ -388,13 +226,45 @@ async fn write_file(path: String, contents: String, is_base64: bool) -> Result<(
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .manage(AppState {
-            cookies: Arc::new(CookieStoreMutex::new(CookieStore::default())),
-            running: Mutex::new(HashMap::new()),
+        // Ikkinchi nusxa bir xil state.json ustiga yozmasin: mavjud oynani oldinga chiqaramiz
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize();
+                let _ = w.set_focus();
+            }
+        }))
+        .setup(|app| {
+            let dir = match std::env::var_os("NEOPOST_DATA_DIR") {
+                Some(d) => d.into(),
+                None => app.path().app_data_dir()?,
+            };
+            app.manage(AppState::new(Storage::new(dir)));
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                let state = window.state::<AppState>();
+                if state.closing.swap(true, Ordering::SeqCst) {
+                    return;
+                }
+                // Interfeys oxirgi o'zgarishlarni saqlab, exit_app chaqiradi.
+                // Javob bermasa (muzlagan bo'lsa) baribir yopamiz.
+                api.prevent_close();
+                let _ = window.hide();
+                let _ = window.emit("app-closing", ());
+                let app = window.app_handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_secs(4));
+                    app.exit(0);
+                });
+            }
         })
         .invoke_handler(tauri::generate_handler![
             send_request,
             cancel_request,
+            state_load,
+            state_save,
+            exit_app,
             cookies_list,
             cookie_set,
             cookie_delete,

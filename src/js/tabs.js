@@ -75,6 +75,24 @@ export function tabInfo(t) {
   return { title: t.kind };
 }
 
+const closed = [];
+/** Ctrl+Shift+T: oxirgi yopilgan tabni (saqlanmagan o'zgarishlari bilan) qaytaradi */
+export function reopenTab() {
+  while (closed.length) {
+    const i = closed.findLastIndex((c) => c.wsId === ws().id);
+    if (i < 0) return;
+    const { t, idx } = closed.splice(i, 1)[0];
+    const alive = t.kind === 'env' ? ws().environments.some((e) => e.id === t.refId) : !t.refId || findNode(t.refId);
+    if (!alive && t.kind !== 'request') continue;
+    if (!alive) { t.refId = null; t.dirty = true; }
+    const same = t.refId && tabs().find((x) => x.kind === t.kind && x.refId === t.refId);
+    if (same) { setActive(same.id); return; }
+    t.ui = null; t.preview = false;
+    tabs().splice(Math.min(idx, tabs().length), 0, t);
+    setActive(t.id);
+    return;
+  }
+}
 export async function closeTab(id, { force = false } = {}) {
   const list = tabs();
   const t = list.find((x) => x.id === id);
@@ -92,9 +110,12 @@ export async function closeTab(id, { force = false } = {}) {
     if (!r) return false;
     if (r === 'save' && !(await saveTab(t))) return false;
   }
-  if (t.loading && t.payloadId) bus.emit('cancel', t);
+  if (t.loading) bus.emit('cancel', t);
+  if (t.run && t.run.running) t.run.stop();
   const idx = list.indexOf(t);
   list.splice(idx, 1);
+  closed.push({ t, idx, wsId: ws().id });
+  if (closed.length > 20) closed.shift();
   if (ws().activeTab === id) { const nt = list[idx] || list[idx - 1]; ws().activeTab = nt ? nt.id : null; }
   persist(); render();
   return true;

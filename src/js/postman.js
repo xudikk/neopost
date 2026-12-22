@@ -1,5 +1,5 @@
 // Postman Collection v2.0/v2.1 va Environment formatlari bilan import/eksport
-import { uid } from './util.js';
+import { uid, APP_VERSION } from './util.js';
 import { newRequest, reqNode, folderNode, collectionNode, emptyAuth, emptyScripts, kv, syncParamsFromUrl, syncPathVars, curVal } from './store.js';
 import { RAW_TYPES } from './http.js';
 
@@ -14,7 +14,11 @@ export function convertAuth(pa, fallback = 'inherit') {
   if (pa.type === 'bearer') return { ...a, type: 'bearer', token: str(authVal(pa.bearer, 'token')) };
   if (pa.type === 'basic') return { ...a, type: 'basic', username: str(authVal(pa.basic, 'username')), password: str(authVal(pa.basic, 'password')) };
   if (pa.type === 'apikey') return { ...a, type: 'apikey', apiKey: str(authVal(pa.apikey, 'key')), apiValue: str(authVal(pa.apikey, 'value')), apiIn: authVal(pa.apikey, 'in') === 'query' ? 'query' : 'header' };
-  if (pa.type === 'oauth2') return { ...a, type: 'oauth2', oauthToken: str(authVal(pa.oauth2, 'accessToken')), oauthPrefix: str(authVal(pa.oauth2, 'headerPrefix')) || 'Bearer' };
+  if (pa.type === 'oauth2') return { ...a, type: 'oauth2', oauthToken: str(authVal(pa.oauth2, 'accessToken')), oauthPrefix: str(authVal(pa.oauth2, 'headerPrefix')).trim() || 'Bearer',
+    oauthGrant: String(authVal(pa.oauth2, 'grant_type') || '').startsWith('password') ? 'password' : 'client_credentials',
+    oauthTokenUrl: str(authVal(pa.oauth2, 'accessTokenUrl')), oauthClientId: str(authVal(pa.oauth2, 'clientId')), oauthClientSecret: str(authVal(pa.oauth2, 'clientSecret')),
+    oauthScope: str(authVal(pa.oauth2, 'scope')), oauthUser: str(authVal(pa.oauth2, 'username')), oauthPass: str(authVal(pa.oauth2, 'password')),
+    oauthClientAuth: authVal(pa.oauth2, 'client_authentication') === 'body' ? 'body' : 'header' };
   return a;
 }
 function convertEvents(events) {
@@ -94,7 +98,9 @@ function authOut(a) {
   if (a.type === 'bearer') return { type: 'bearer', bearer: kvs({ token: a.token }) };
   if (a.type === 'basic') return { type: 'basic', basic: kvs({ username: a.username, password: a.password }) };
   if (a.type === 'apikey') return { type: 'apikey', apikey: kvs({ key: a.apiKey, value: a.apiValue, in: a.apiIn }) };
-  if (a.type === 'oauth2') return { type: 'oauth2', oauth2: kvs({ accessToken: a.oauthToken, headerPrefix: a.oauthPrefix, addTokenTo: 'header' }) };
+  if (a.type === 'oauth2') return { type: 'oauth2', oauth2: kvs({ accessToken: a.oauthToken, headerPrefix: a.oauthPrefix, addTokenTo: 'header',
+    ...(a.oauthTokenUrl ? { grant_type: a.oauthGrant === 'password' ? 'password_credentials' : 'client_credentials', accessTokenUrl: a.oauthTokenUrl, clientId: a.oauthClientId || '', clientSecret: a.oauthClientSecret || '',
+      scope: a.oauthScope || '', client_authentication: a.oauthClientAuth || 'header', ...(a.oauthGrant === 'password' ? { username: a.oauthUser || '', password: a.oauthPass || '' } : {}) } : {}) }) };
   return undefined;
 }
 function eventsOut(s) {
@@ -155,7 +161,7 @@ export function exportEnvironment(env) {
   return {
     id: crypto.randomUUID(), name: env.name,
     values: env.vars.map((v) => ({ key: v.key, value: v.value, type: v.type === 'secret' ? 'secret' : 'default', enabled: v.enabled !== false })),
-    _postman_variable_scope: 'environment', _postman_exported_using: 'NeoPost/2.0',
+    _postman_variable_scope: 'environment', _postman_exported_using: `NeoPost/${APP_VERSION}`,
   };
 }
 export { curVal };

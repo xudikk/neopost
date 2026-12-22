@@ -1,4 +1,5 @@
 // Umumiy yordamchi funksiyalar
+export const APP_VERSION = '2.1.0';
 const T = window.__TAURI__;
 export const invoke = T && T.core ? T.core.invoke : null;
 export const isDesktop = !!invoke;
@@ -44,7 +45,7 @@ export const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-x
 export const clone = (o) => (o === undefined ? undefined : JSON.parse(JSON.stringify(o)));
 export const escHtml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 export const escAttr = (s) => escHtml(s).replace(/"/g, '&quot;');
-export function debounce(fn, ms) { let t; const d = (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; d.flush = (...a) => { clearTimeout(t); fn(...a); }; return d; }
+export function debounce(fn, ms) { let t; const d = (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; d.flush = (...a) => { clearTimeout(t); return fn(...a); }; return d; }
 export function fmtSize(n) {
   if (n < 1024) return n + ' B';
   if (n < 1024 * 1024) return (n / 1024).toFixed(2) + ' KB';

@@ -33,7 +33,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -44,6 +44,9 @@ jobs:
           workspaces: './src-tauri -> target'
 
       - run: npm ci || npm install
+
+      - name: Testlar
+        run: npm test
 
       - name: Linux/macOS paketlarini ham yig'ish
         if: matrix.platform != 'windows-latest'

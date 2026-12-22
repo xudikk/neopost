@@ -20,6 +20,17 @@ ro'yxatdan o'tish va akkaunt talab qilinmaydi.
 
 > Windows SmartScreen "Noma'lum nashriyotchi" desa: **Подробнее / More info → Run anyway**.
 
+## 2.1 da nima yangi
+
+- **Tezroq**: ulanishlar qayta ishlatiladi (keep-alive), `localhost` kutmasdan ochiladi, bir necha MB javob ham
+  darhol ko'rinadi, Runner va Console ekranni qayta chizmaydi
+- **Ishonchli saqlash**: ma'lumotlar diskdagi faylda (5 MB chegara yo'q), zaxira nusxa bilan; cookie'lar dastur yopilganda ham qoladi
+- **Xavfsiz skriptlar**: `pm.*` skriptlari alohida Worker'da ishlaydi — fayllarga yo'l yo'q, cheksiz sikl dasturni muzlatmaydi
+- **Yangi**: JSONPath filtri, qidiruvda oldingi/keyingi, OAuth 2.0 token olish, proksi, yopilgan tabni qaytarish,
+  Runner natijalarini eksport qilish, ichma-ich o'zgaruvchilar
+- **Tuzatildi**: Pretty ko'rinishda katta sonlar (64-bit ID) buzilmaydi, windows-1251 kabi kodirovkalar to'g'ri o'qiladi,
+  Beautify satr ichidagi `{{var}}` bilan ishlaydi
+
 ## Nega aynan Postman'ga o'xshash?
 
 Kurs tugagach o'quvchilar ishda **Postman**'ni ko'radi. Shuning uchun NeoPost'ning joylashuvi, yozuvlari
@@ -31,14 +42,14 @@ bu yerda o'rganilgan narsa Postman'da xuddi shunday ishlaydi. Kolleksiyalarni ik
 **So'rovlar**
 - GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS; tablar (preview tab ham), Save / Save As
 - **Params**: Query Params (URL bilan sinxron) va **Path Variables** (`/users/:id`), Bulk Edit
-- **Authorization**: Inherit auth from parent, No Auth, API Key, Bearer Token, Basic Auth, OAuth 2.0 (tayyor token)
+- **Authorization**: Inherit auth from parent, No Auth, API Key, Bearer Token, Basic Auth, OAuth 2.0 (tayyor token yoki Client Credentials / Password orqali olish)
 - **Headers**: avtomatik (hidden) headerlarni ko'rish va o'chirish
 - **Body**: none, form-data (fayl bilan), x-www-form-urlencoded, raw (JSON/Text/XML/HTML/JS), binary, GraphQL
 - **Scripts**: Pre-request va Post-response, o'ngda tayyor Snippets
-- **Settings**: SSL tekshiruvi, redirect, timeout
+- **Settings**: SSL tekshiruvi, redirect, timeout, proksi
 
 **Javob**
-- Pretty (rangli, qator raqamlari) / Raw / Preview, qidirish, qatorni o'rash, nusxa, faylga saqlash
+- Pretty (rangli, qator raqamlari) / Raw / Preview, qidirish (Enter — keyingisi), JSONPath filtri, qatorni o'rash, nusxa, faylga saqlash
 - Status, vaqt (TTFB/Download), hajm; ustiga borganda tafsilotlar va status kodning o'zbekcha izohi
 - Body, Cookies, Headers, **Test Results** (All / Passed / Skipped / Failed)
 
@@ -57,7 +68,7 @@ bu yerda o'rganilgan narsa Postman'da xuddi shunday ishlaydi. Kolleksiyalarni ik
 - History, qidiruv (Ctrl+K)
 
 **Vositalar**
-- **Collection Runner**: iteratsiyalar, kechikish, CSV/JSON data fayl, natijalar va testlar hisoboti
+- **Collection Runner**: iteratsiyalar, kechikish, CSV/JSON data fayl, natijalar va testlar hisoboti (JSON eksport)
 - **Console**: har bir so'rovning haqiqiy headerlari, body'si va `console.log`
 - **Cookies** menejeri (ko'rish, qo'shish, o'chirish)
 - **Code snippet**: cURL, HTTP, JavaScript Fetch, NodeJs Axios, Python Requests, PHP cURL, C# HttpClient, Go
@@ -81,10 +92,13 @@ Mock server, Monitor, Flows, Postbot. Ular haqida Bootcamp'ning oxirgi darsida t
 | `Ctrl+S` / `Ctrl+Shift+S` | Saqlash / Save As |
 | `Ctrl+T` / `Ctrl+N` | Yangi tab / New... |
 | `Ctrl+W` | Tabni yopish |
+| `Ctrl+Shift+T` | Yopilgan tabni qaytarish |
 | `Ctrl+Tab` | Keyingi tab |
 | `Ctrl+L` | URL maydoniga o'tish |
 | `Ctrl+O` | Import |
 | `Ctrl+K` | Qidiruv |
+| `Ctrl+F` | Javob ichidan qidirish |
+| `Ctrl+D` / `Del` | Nusxalash / o'chirish (ochiq so'rov yoki papka) |
 | `Ctrl+B` | JSON'ni formatlash (Beautify) |
 | `Ctrl+Alt+C` | Console |
 | `Ctrl+,` | Settings |
@@ -92,32 +106,40 @@ Mock server, Monitor, Flows, Postbot. Ular haqida Bootcamp'ning oxirgi darsida t
 
 ## Manba koddan yig'ish
 
-Kerak: [Node.js](https://nodejs.org) 18+, [Rust](https://rustup.rs), Windows'da Visual Studio C++ Build Tools.
+Kerak: [Node.js](https://nodejs.org) 22+, [Rust](https://rustup.rs), Windows'da Visual Studio C++ Build Tools.
 
 ```bash
 npm install
 npm run dev      # ishlab chiqish rejimi
 npm run build    # src-tauri/target/release/ ichida exe va o'rnatuvchi
+npm test         # interfeys testlari (Node 22+)
+cargo test --lib --manifest-path src-tauri/Cargo.toml   # Rust testlari
 ```
 
-Yangi reliz chiqarish: `package.json`, `src-tauri/tauri.conf.json` va `src-tauri/Cargo.toml` dagi
-versiyani oshiring, so'ng tag push qiling — GitHub Actions hammasini o'zi yig'adi:
+Yangi reliz chiqarish: `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` va `src/js/util.js`
+(`APP_VERSION`) dagi versiyani oshiring (`npm test` mosligini tekshiradi), so'ng tag push qiling — GitHub Actions hammasini o'zi yig'adi:
 
 ```bash
-git tag v1.0.1
-git push origin v1.0.1
+git tag v2.1.0
+git push origin v2.1.0
 ```
 
 ## Tuzilishi
 
 ```
 src/            interfeys: HTML, CSS va JavaScript modullar (kutubxonasiz)
-  js/sandbox.js   pm.* skript API va chai-uslubidagi expect
+  js/pm.js        pm.* skript API va chai-uslubidagi expect (Worker ichida)
+  js/sandbox.js   skript Worker'ini boshqarish
+  js/bigview.js   katta javoblar uchun tez ko'ruvchi
+  js/json.js      JSON formatlash va JSONPath
   js/postman.js   Postman Collection v2.1 import/eksport
-src-tauri/      Rust qismi: HTTP so'rovlar (reqwest), cookie'lar, bekor qilish, fayl dialoglari
+src-tauri/      Rust qismi: net.rs — HTTP (reqwest), storage.rs — diskda saqlash, lib.rs — buyruqlar
+tests/          interfeys testlari
 ```
 
-Ma'lumotlar (kolleksiyalar, muhitlar, tarix) kompyuterning o'zida saqlanadi.
+Ma'lumotlar (kolleksiyalar, muhitlar, tarix, cookie'lar) kompyuterning o'zida saqlanadi: Windows'da
+`%APPDATA%\uz.neopost.client` (boshqa joy uchun `NEOPOST_DATA_DIR` muhit o'zgaruvchisi). Fayllar shifrlanmagan —
+maxfiy tokenlaringiz bo'lsa, papkani boshqalarga bermang.
 
 ## Muallif
 

@@ -1,6 +1,6 @@
 // Dialoglar: Import, Save Request, New, Settings, Cookies, Workspaces, Search
-import { h, $, invoke, isDesktop, b64ToBytes, bus, methodShort, safeName } from './util.js';
-import { S, ws, persist, changed, collectionNode, folderNode, walk, newWorkspace, sampleWorkspace, reId, allRequests } from './store.js';
+import { h, $, invoke, isDesktop, b64ToBytes, bus, methodShort, safeName, APP_VERSION } from './util.js';
+import { S, ws, persist, changed, collectionNode, folderNode, walk, newWorkspace, sampleWorkspace, reId, allRequests, resetAll } from './store.js';
 import { openModal, toast, menuAt, confirmBox, askText } from './widgets.js';
 import { openNewRequest, openPage, openRequestNode, render, setActive } from './tabs.js';
 import { newCollection, newEnvironment } from './sidebar.js';
@@ -195,6 +195,7 @@ export function settingsDialog(start = 'general') {
         row('SSL certificate verification', 'Verify SSL certificates when sending a request. Lokal serverlarda o\'chirish mumkin.', tg('verifySsl')),
         row('Automatically follow redirects', 'Prevent requests that return a 300-series response from being automatically redirected.', tg('followRedirects')),
         row('Maximum number of redirects', 'Set a cap on the maximum number of redirects to follow.', numIn('maxRedirects')),
+        row('Proxy', 'Masalan http://127.0.0.1:8080. Bo\'sh — tizim proksisi. localhost har doim to\'g\'ridan-to\'g\'ri.', h('input', { type: 'text', placeholder: 'System proxy', value: st.proxy, spellcheck: 'false', style: { width: '200px' }, oninput: (e) => { st.proxy = e.target.value.trim(); persist(); } })),
         row('Send no-cache header', 'Adding a no-cache header makes sure you get the freshest server-side response.', tg('sendNoCache')),
         h('div', { class: 'f-label', style: { marginTop: '14px' } }, 'USER INTERFACE'),
         row('Two-pane view', 'Request va response yonma-yon (aks holda ustma-ust).', toggleBtn(st.layout === 'horizontal', (v) => { st.layout = v ? 'horizontal' : 'vertical'; persist(); render(); })),
@@ -208,18 +209,18 @@ export function settingsDialog(start = 'general') {
         h('div', { class: 'new-card', style: { width: '180px', borderColor: st.theme === th ? 'var(--orange)' : '' }, onclick: () => { st.theme = th; persist(); bus.emit('theme'); draw(); } },
           h('div', { style: { height: '70px', borderRadius: '4px', background: th === 'dark' ? '#212121' : '#f9f9f9', border: '1px solid var(--line)' } }), h('b', null, th === 'dark' ? 'Dark' : 'Light')))));
     } else if (sec === 'shortcuts') {
-      const K = [['Send request', 'Ctrl + Enter'], ['Save request', 'Ctrl + S'], ['Save request as', 'Ctrl + Shift + S'], ['New tab', 'Ctrl + T'], ['New...', 'Ctrl + N'], ['Close tab', 'Ctrl + W'], ['Force close tab', 'Ctrl + Alt + W'],
+      const K = [['Send request', 'Ctrl + Enter'], ['Save request', 'Ctrl + S'], ['Save request as', 'Ctrl + Shift + S'], ['New tab', 'Ctrl + T'], ['New...', 'Ctrl + N'], ['Close tab', 'Ctrl + W'], ['Reopen closed tab', 'Ctrl + Shift + T'], ['Force close tab', 'Ctrl + Alt + W'],
         ['Switch to next tab', 'Ctrl + Tab'], ['Switch to previous tab', 'Ctrl + Shift + Tab'], ['Focus URL bar', 'Ctrl + L'], ['Import', 'Ctrl + O'], ['Search', 'Ctrl + K'], ['Toggle sidebar', 'Ctrl + \\'],
-        ['Toggle Console', 'Ctrl + Alt + C'], ['Settings', 'Ctrl + ,'], ['Beautify JSON body', 'Ctrl + B'], ['Find in response', 'Ctrl + F'], ['Rename (sidebar)', 'Ctrl + E'], ['Toggle comment (scripts)', 'Ctrl + /']];
+        ['Toggle Console', 'Ctrl + Alt + C'], ['Settings', 'Ctrl + ,'], ['Beautify JSON body', 'Ctrl + B'], ['Find in response', 'Ctrl + F'], ['Rename (sidebar)', 'Ctrl + E'], ['Duplicate (sidebar)', 'Ctrl + D'], ['Delete (sidebar)', 'Del'], ['Toggle comment (scripts)', 'Ctrl + /']];
       body.append(h('table', { class: 'kbd-table' }, K.map(([a, k]) => h('tr', null, h('td', null, a), h('td', null, h('kbd', null, k))))));
     } else if (sec === 'data') {
       body.append(row('Export data', 'Barcha workspace, kolleksiya, muhitlarni bitta faylga zaxiralash.', h('button', { class: 'btn secondary sm', onclick: () => saveToFile('neopost-backup.json', JSON.stringify({ v: 2, workspaces: S.workspaces.map((w) => ({ ...w, tabs: [], activeTab: null })) }, null, 1)) }, 'Export Data')),
         row('Import data', 'Zaxira faylini yoki Postman fayllarini import qilish.', h('button', { class: 'btn secondary sm', onclick: () => importDialog() }, 'Import Data')),
         row('Restore sample workspace', 'Namunaviy "Bootcamp" workspace qo\'shish.', h('button', { class: 'btn secondary sm', onclick: () => { const w = sampleWorkspace('Bootcamp Workspace'); S.workspaces.push(w); S.ws = w.id; changed(); render(); toast('Sample workspace added', 'ok'); } }, 'Add sample')),
         row('Clear cookies', 'Barcha saqlangan cookie\'larni o\'chirish.', h('button', { class: 'btn secondary sm', onclick: () => { if (isDesktop) invoke('cookies_clear', { domain: null }); toast('Cookies cleared'); } }, 'Clear')),
-        row('Delete all data', 'Hamma narsani o\'chirib, boshlang\'ich holatga qaytarish.', h('button', { class: 'btn danger sm', onclick: async () => { if (await confirmBox('Delete all data?', 'All workspaces, collections, environments and history will be permanently deleted.', 'Delete all')) { localStorage.clear(); location.reload(); } } }, 'Delete')));
+        row('Delete all data', 'Hamma narsani o\'chirib, boshlang\'ich holatga qaytarish.', h('button', { class: 'btn danger sm', onclick: async () => { if (await confirmBox('Delete all data?', 'All workspaces, collections, environments and history will be permanently deleted.', 'Delete all')) { if (isDesktop) await invoke('cookies_clear', { domain: null }); await resetAll(); } } }, 'Delete')));
     } else {
-      body.append(h('div', { style: { padding: '10px 0', lineHeight: 1.8 } }, h('h3', { style: { margin: 0 } }, 'NeoPost 2.0.1'),
+      body.append(h('div', { style: { padding: '10px 0', lineHeight: 1.8 } }, h('h3', { style: { margin: 0 } }, 'NeoPost ' + APP_VERSION),
         h('div', { class: 'muted' }, 'Lightweight API client with the Postman workflow. Native Rust networking + system WebView2.'),
         h('div', { class: 'muted' }, 'Collections are compatible with Postman Collection v2.1 format.'),
         h('div', { class: 'uz-note' }, 'NeoPost kuchsiz kompyuterli o\'quvchilar uchun yaratilgan: bu yerda o\'rganilgan hamma narsa Postman\'da xuddi shunday ishlaydi.')));

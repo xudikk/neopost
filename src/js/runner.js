@@ -1,7 +1,8 @@
 // Collection Runner: kolleksiyadagi so'rovlarni ketma-ket yuborish va testlarni tekshirish
-import { h, fmtMs, methodShort, isDesktop, invoke, statusText, bus } from './util.js';
+import { h, fmtMs, fmtSize, safeName, methodShort, isDesktop, invoke, statusText, bus } from './util.js';
 import { S, ws, findNode, allRequests, persist } from './store.js';
 import { executeRequest } from './http.js';
+import { ScriptSession } from './sandbox.js';
 import { toast, emptyState } from './widgets.js';
 import { render } from './tabs.js';
 
@@ -64,11 +65,13 @@ export function renderRunner(t, root) {
     h('div', { class: 'row' }, h('label', { hint: 'CSV yoki JSON fayl: har bir qator — bitta iteratsiya. Qiymatlar {{ustun_nomi}} bilan olinadi.' }, 'Data'), dataBtn, cfg.dataName ? h('span', { class: 'muted' }, `${cfg.dataName} (${cfg.data.length} rows)`) : h('span', { class: 'dim' }, 'CSV / JSON')),
     h('label', { class: 'row', style: { gap: '8px' } }, h('input', { type: 'checkbox', checked: cfg.stopOnError, onchange: (e) => { cfg.stopOnError = e.target.checked; } }), 'Stop run if an error occurs'),
     h('div', { class: 'row' }, run && run.running
-      ? h('button', { class: 'btn danger', onclick: () => { run.stop = true; } }, 'Stop')
-      : h('button', { class: 'btn primary', style: { padding: '7px 22px' }, onclick: () => startRun(t, node, all) }, `Run ${node.name}`))));
+      ? h('button', { class: 'btn danger', onclick: () => run.stop() }, 'Stop')
+      : h('button', { class: 'btn primary', style: { padding: '7px 22px' }, onclick: () => startRun(t, node, all) }, `Run ${node.name}`),
+    run && !run.running && run.results.length ? h('button', { class: 'btn secondary', hint: 'Natijalarni JSON faylga saqlash', onclick: () => exportRun(run, node.name) }, 'Export Results') : null)));
   box.append(left);
 
   // ---- o'ng: natijalar
+  t.runUi = null;
   const right = h('div', { class: 'runner-r' });
   box.append(right);
   if (!run) {
@@ -76,71 +79,97 @@ export function renderRunner(t, root) {
       'Select requests, set iterations and click Run. Results of every request and test will appear here.'));
     return;
   }
-  const tests = run.results.flatMap((r) => r.tests || []);
-  const passed = tests.filter((x) => x.passed === true).length;
-  const failed = tests.filter((x) => x.passed === false).length;
-  right.append(h('div', { class: 'run-sum' },
-    h('div', null, h('div', { class: 'n' }, run.running ? '⏳' : failed || run.errors ? '❌' : '✅'), h('div', { class: 'lbl' }, run.running ? 'Running' : 'Completed')),
-    h('div', null, h('div', { class: 'n' }, run.results.length), h('div', { class: 'lbl' }, 'Requests')),
-    h('div', null, h('div', { class: 'n st-2' }, passed), h('div', { class: 'lbl' }, 'Passed')),
-    h('div', null, h('div', { class: 'n', style: { color: failed ? 'var(--red-t)' : '' } }, failed), h('div', { class: 'lbl' }, 'Failed')),
-    h('div', null, h('div', { class: 'n' }, fmtMs(run.duration || 0)), h('div', { class: 'lbl' }, 'Duration')),
-    h('div', null, h('div', { class: 'n' }, run.results.length ? fmtMs(Math.round(run.results.reduce((a, r) => a + (r.time || 0), 0) / run.results.length)) : '-'), h('div', { class: 'lbl' }, 'Avg. Resp. Time'))));
+  const sum = h('div', { class: 'run-sum' });
   t.runFilter = t.runFilter || 'all';
-  right.append(h('div', { class: 'run-filter' }, h('div', { class: 'seg' }, [['all', 'All Tests'], ['passed', 'Passed'], ['failed', 'Failed']].map(([v, l]) =>
-    h('button', { class: t.runFilter === v ? 'active' : '', onclick: () => { t.runFilter = v; render(); } }, l)))));
+  const filterBox = h('div', { class: 'seg' }, [['all', 'All Tests'], ['passed', 'Passed'], ['failed', 'Failed']].map(([v, l]) =>
+    h('button', { class: t.runFilter === v ? 'active' : '', onclick: (e) => {
+      t.runFilter = v; filterBox.querySelector('.active').classList.remove('active'); e.currentTarget.classList.add('active');
+      ui.list.textContent = ''; ui.shown = 0; ui.lastIter = -1; updateRun(t);
+    } }, l)));
   const list = h('div', { class: 'run-res' });
-  let lastIter = -1;
-  for (const r of run.results) {
+  const ui = t.runUi = { sum, list, shown: 0, lastIter: -1 };
+  right.append(sum, h('div', { class: 'run-filter' }, filterBox), list);
+  updateRun(t);
+}
+
+/** Faqat yangi natijalar qo'shiladi: uzun run'da ham ekran va scroll joyida qoladi */
+function updateRun(t) {
+  const { runUi: ui, run } = t;
+  if (!ui || !run) return;
+  const { passed, failed } = run;
+  ui.sum.replaceChildren(...[[run.running ? '⏳' : failed || run.errors ? '❌' : '✅', run.running ? 'Running' : run.stopped ? 'Stopped' : 'Completed'], [run.results.length, 'Requests'], [passed, 'Passed', 'st-2'], [failed, 'Failed', failed ? 'run-bad' : ''],
+    [fmtMs(run.duration || 0), 'Duration'], [run.timed ? fmtMs(Math.round(run.timeSum / run.timed)) : '-', 'Avg. Resp. Time']]
+    .map(([n, l, c]) => h('div', null, h('div', { class: 'n ' + (c || '') }, n), h('div', { class: 'lbl' }, l))));
+  const bottom = ui.list.scrollTop + ui.list.clientHeight >= ui.list.scrollHeight - 30;
+  const add = [];
+  for (; ui.shown < run.results.length; ui.shown++) {
+    const r = run.results[ui.shown];
     const tl = (r.tests || []).filter((x) => t.runFilter === 'all' || (t.runFilter === 'passed' ? x.passed === true : x.passed === false));
     if (t.runFilter !== 'all' && !tl.length) continue;
-    if (r.iteration !== lastIter) { list.append(h('div', { class: 'run-iter' }, `Iteration ${r.iteration + 1}`)); lastIter = r.iteration; }
-    const st = r.status ? `${r.status} ${statusText(r.status, r.statusText)}` : (r.skipped ? 'Skipped' : 'Error');
-    list.append(h('div', { class: 'run-req' },
-      h('div', { class: 'top' }, h('span', { class: 'm-badge m-' + r.method, style: { textAlign: 'left', width: '48px' } }, methodShort(r.method)), h('b', null, r.name),
-        h('span', { class: 'u' }, r.url), h('span', { class: 'st-' + (r.status ? String(r.status)[0] : '0') }, st), h('span', { class: 'dim' }, r.time != null ? fmtMs(r.time) : ''), h('span', { class: 'dim' }, r.size != null ? r.size + ' B' : '')),
-      r.error ? h('div', { class: 'tests' }, h('div', null, h('span', { class: 'badge fail' }, 'ERROR'), h('span', { class: 'test-err' }, r.error))) : null,
-      tl.length ? h('div', { class: 'tests' }, tl.map((x) => h('div', null, h('span', { class: 'badge ' + (x.skipped ? 'skip' : x.passed ? 'pass' : 'fail') }, x.skipped ? 'SKIP' : x.passed ? 'PASS' : 'FAIL'), h('span', null, x.name), x.error ? h('span', { class: 'test-err' }, '| ' + x.error) : null))) : null));
+    if (r.iteration !== ui.lastIter) { add.push(h('div', { class: 'run-iter' }, `Iteration ${r.iteration + 1}`)); ui.lastIter = r.iteration; }
+    add.push(resultRow(r, tl));
   }
-  right.append(list);
+  ui.list.append(...add);
+  if (run.running && bottom) ui.list.scrollTop = ui.list.scrollHeight;
+}
+function resultRow(r, tl) {
+  const st = r.status ? `${r.status} ${statusText(r.status, r.statusText)}` : (r.skipped ? 'Skipped' : 'Error');
+  return h('div', { class: 'run-req' },
+    h('div', { class: 'top' }, h('span', { class: 'm-badge m-' + r.method, style: { textAlign: 'left', width: '48px' } }, methodShort(r.method)), h('b', null, r.name),
+      h('span', { class: 'u' }, r.url), h('span', { class: 'st-' + (r.status ? String(r.status)[0] : '0') }, st), h('span', { class: 'dim' }, r.time != null ? fmtMs(r.time) : ''), h('span', { class: 'dim' }, r.size != null ? fmtSize(r.size) : '')),
+    r.error ? h('div', { class: 'tests' }, h('div', null, h('span', { class: 'badge fail' }, 'ERROR'), h('span', { class: 'test-err' }, r.error))) : null,
+    tl.length ? h('div', { class: 'tests' }, tl.map((x) => h('div', null, h('span', { class: 'badge ' + (x.skipped ? 'skip' : x.passed ? 'pass' : 'fail') }, x.skipped ? 'SKIP' : x.passed ? 'PASS' : 'FAIL'), h('span', null, x.name), x.error ? h('span', { class: 'test-err' }, '| ' + x.error) : null))) : null);
+}
+async function exportRun(run, name) {
+  const { saveToFile } = await import('./dialogs.js');
+  saveToFile(safeName(name) + '.test_run.json', JSON.stringify({
+    name, startedAt: new Date(run.started).toISOString(), durationMs: run.duration, stopped: !!run.stopped,
+    summary: { requests: run.results.length, passed: run.passed, failed: run.failed, errors: run.errors }, results: run.results,
+  }, null, 2));
 }
 
 async function startRun(t, node, all) {
   const cfg = t.cfg;
   const queue = all.filter((x) => cfg.selected.includes(x.node.id));
   if (!queue.length) { toast('Select at least one request', 'err'); return; }
-  const run = t.run = { running: true, results: [], stop: false, started: Date.now(), errors: 0 };
+  const ac = new AbortController();
+  const run = t.run = { running: true, results: [], started: Date.now(), errors: 0, passed: 0, failed: 0, timeSum: 0, timed: 0,
+    stop: () => { run.stopped = true; ac.abort(); } };
+  const scripts = new ScriptSession(ac.signal);
+  let paintAt = 0;
   render();
   const iterations = cfg.data ? Math.min(cfg.iterations, cfg.data.length) || cfg.iterations : cfg.iterations;
-  for (let it = 0; it < iterations && !run.stop; it++) {
+  for (let it = 0; it < iterations && !run.stopped; it++) {
     const local = {};
-    let i = 0; let guard = 0;
-    while (i < queue.length && !run.stop && guard++ < 1000) {
+    let i = 0; let guard = 0; const limit = queue.length * 100 + 1000; // setNextRequest cheksiz aylanib qolmasin
+    while (i < queue.length && !run.stopped && guard++ < limit) {
       const { node: rn } = queue[i];
       const chain = (findNode(rn.id) || queue[i]).chain;
-      const res = await executeRequest({ req: rn.req, chain, nodeId: rn.id, data: cfg.data ? cfg.data[it] : null, local, iteration: it, iterationCount: iterations });
+      const res = await executeRequest({ req: rn.req, chain, nodeId: rn.id, data: cfg.data ? cfg.data[it] : null, local, iteration: it, iterationCount: iterations, signal: ac.signal, scripts });
+      if (res.cancelled) break;
       const rr = res.response;
       run.results.push({ iteration: it, name: rn.req.name, method: rn.req.method, url: res.payload ? res.payload.url : rn.req.url,
         status: rr ? rr.status : 0, statusText: rr ? rr.statusText : '', time: rr ? rr.timeMs : null, size: rr ? rr.size : null,
         tests: res.tests, error: rr ? (res.scriptErrors[0] || null) : res.error, skipped: res.skipped });
       if (!rr && !res.skipped) run.errors++;
+      if (rr) { run.timeSum += rr.timeMs; run.timed++; }
+      for (const x of res.tests) { if (x.passed === true) run.passed++; else if (x.passed === false) run.failed++; }
       run.duration = Date.now() - run.started;
-      if (ws().activeTab === t.id) render();
-      if (cfg.stopOnError && !rr && !res.skipped) { run.stop = true; break; }
+      if (run.duration - paintAt > 100) { paintAt = run.duration; updateRun(t); }
+      if (cfg.stopOnError && !rr && !res.skipped) { run.stopped = true; break; }
       if (res.nextRequest !== undefined) {
         if (res.nextRequest === null) break;
         const j = queue.findIndex((q) => q.node.req.name === res.nextRequest || q.node.id === res.nextRequest);
         if (j >= 0) { i = j; } else i++;
       } else i++;
-      if (cfg.delay) await new Promise((r) => setTimeout(r, cfg.delay));
+      if (cfg.delay) await new Promise((r) => { setTimeout(r, cfg.delay); ac.signal.addEventListener('abort', r, { once: true }); });
     }
   }
+  scripts.dispose();
   run.running = false;
   run.duration = Date.now() - run.started;
   persist();
-  render();
-  const tests = run.results.flatMap((r) => r.tests || []);
-  const failed = tests.filter((x) => x.passed === false).length;
-  toast(`Run completed: ${tests.length - failed} passed, ${failed} failed`, failed ? 'err' : 'ok');
+  if (ws().activeTab === t.id) render();
+  toast(`Run ${run.stopped ? 'stopped' : 'completed'}: ${run.passed} passed, ${run.failed} failed`, run.failed || run.errors ? 'err' : 'ok');
 }
 export { bus };

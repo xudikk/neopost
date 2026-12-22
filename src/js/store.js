@@ -1,11 +1,14 @@
 // Holat (state), saqlash, daraxt yordamchilari va o'zgaruvchilar
-import { uid, clone, debounce, bus } from './util.js';
+import { uid, debounce, bus, invoke } from './util.js';
+import { kv, curVal, resolveIn, substituteIn, dynamicVarNames } from './vars.js';
+
+export { kv, curVal, dynamicVarNames };
 
 /* ------------------------------------------------------------ model */
-export const kv = (key = '', value = '', extra = {}) => ({ key, value, enabled: true, desc: '', ...extra });
 export const emptyAuth = (type = 'inherit') => ({
   type, token: '', username: '', password: '', apiKey: '', apiValue: '', apiIn: 'header',
-  oauthToken: '', oauthPrefix: 'Bearer', digestUser: '', digestPass: '',
+  oauthToken: '', oauthPrefix: 'Bearer', oauthGrant: 'client_credentials', oauthTokenUrl: '', oauthClientId: '', oauthClientSecret: '',
+  oauthScope: '', oauthUser: '', oauthPass: '', oauthClientAuth: 'header',
 });
 export const emptyScripts = () => ({ pre: '', post: '' });
 export function newRequest(name = 'Untitled Request') {
@@ -74,7 +77,7 @@ function sampleWorkspace(name = 'My Workspace') {
 const defaultSettings = () => ({
   theme: 'dark', timeout: 0, verifySsl: true, followRedirects: true, maxRedirects: 10,
   sendNoCache: true, sendToken: true, hints: true, fontSize: 13, editorFontSize: 12,
-  layout: 'vertical', autoCloseBrackets: true, wrapResponse: false, historyLimit: 300,
+  layout: 'vertical', autoCloseBrackets: true, wrapResponse: false, historyLimit: 300, proxy: '',
 });
 
 /* ------------------------------------------------------------ load / migrate / save */
@@ -92,12 +95,25 @@ function migrateV1(old) {
   w.history = [];
   return w;
 }
-function load() {
-  let s = null;
-  try { s = JSON.parse(localStorage.getItem(KEY)); } catch { s = null; }
+/** Yuklashdagi holat haqida foydalanuvchiga aytiladigan xabar (app.js ko'rsatadi) */
+export const loadInfo = { error: null, recovered: false };
+const parse = (x) => { try { return JSON.parse(x); } catch { return null; } };
+async function readState() {
+  if (invoke) {
+    try {
+      const r = await invoke('state_load');
+      loadInfo.recovered = r.recovered;
+      const s = r.data && parse(r.data);
+      if (s) return s;
+    } catch (e) { loadInfo.error = String(e); return null; }
+  }
+  // Brauzer rejimi yoki 2.0 dan ko'chish: ilgari hammasi localStorage'da turardi
+  return parse(localStorage.getItem(KEY));
+}
+async function load() {
+  let s = await readState();
   if (!s || s.v !== 2) {
-    let old = null;
-    try { old = JSON.parse(localStorage.getItem('neopost.state.v1')); } catch { old = null; }
+    const old = parse(localStorage.getItem('neopost.state.v1'));
     const w = old && old.v === 1 ? migrateV1(old) : sampleWorkspace();
     s = { v: 2, workspaces: [w], ws: w.id, settings: defaultSettings(), ui: {}, lessons: {} };
   }
@@ -110,7 +126,7 @@ function load() {
   }
   return s;
 }
-export const S = load();
+export const S = await load();
 export const ws = () => S.workspaces.find((w) => w.id === S.ws) || S.workspaces[0];
 export function newWorkspace(name) {
   const w = { id: uid(), name, collections: [], environments: [], globals: [], history: [], activeEnv: null, tabs: [], activeTab: null };
@@ -119,12 +135,40 @@ export function newWorkspace(name) {
 }
 export { sampleWorkspace };
 
-export const persist = debounce(() => {
-  const strip = (t) => { const { ui, result, response, loading, run, payloadId, resLangFor, ...rest } = t; return rest; };
-  const data = { ...S, workspaces: S.workspaces.map((w) => ({ ...w, tabs: w.tabs.map(strip) })) };
-  try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) { console.warn('save failed', e); }
-}, 400);
-addEventListener('beforeunload', () => persist.flush());
+/* Sessiya davomidagina kerak bo'lgan maydonlar diskka yozilmaydi */
+const VOLATILE = ['ui', 'result', 'response', 'loading', 'run', 'runUi', 'abort', 'payloadId', 'resLangFor', 'filterFor', 'filterRes'];
+function serialize() {
+  const strip = (t) => { const c = { ...t }; for (const k of VOLATILE) delete c[k]; return c; };
+  return JSON.stringify({ ...S, workspaces: S.workspaces.map((w) => ({ ...w, tabs: w.tabs.map(strip) })) });
+}
+let saving = null; let again = false; let blocked = !!loadInfo.error;
+async function writeLoop() {
+  do {
+    again = false;
+    try {
+      const data = serialize();
+      if (invoke) await invoke('state_save', { data }); else localStorage.setItem(KEY, data);
+      bus.emit('saved');
+    } catch (e) { bus.emit('save-error', String((e && e.message) || e)); }
+  } while (again);
+}
+/** Yozishlar ketma-ket boradi: eski holat yangisining ustidan tushmaydi */
+export function saveNow() {
+  if (blocked) return Promise.resolve();
+  if (saving) { again = true; return saving; }
+  saving = writeLoop().finally(() => { saving = null; });
+  return saving;
+}
+export const persist = debounce(saveNow, 400);
+if (!invoke) addEventListener('beforeunload', () => persist.flush());
+/** Hamma ma'lumotni o'chirib, boshlang'ich holatga qaytaradi */
+export async function resetAll() {
+  if (saving) await saving;
+  blocked = true;
+  localStorage.clear();
+  if (invoke) await invoke('state_save', { data: 'null' });
+  location.reload();
+}
 
 /* ------------------------------------------------------------ tree */
 export function walk(items, fn, parent, chain = []) {
@@ -161,7 +205,6 @@ export function allRequests(container) {
 
 /* ------------------------------------------------------------ variables */
 export const activeEnv = () => { const w = ws(); return w.environments.find((e) => e.id === w.activeEnv) || null; };
-export const curVal = (row) => (row.current !== undefined && row.current !== null ? row.current : row.value);
 
 /**
  * O'zgaruvchilar konteksti. Postman tartibi (pastdan yuqoriga ustunlik):
@@ -170,43 +213,9 @@ export const curVal = (row) => (row.current !== undefined && row.current !== nul
 export function makeVarCtx(col, extra = {}) {
   return { col: col || null, data: extra.data || null, local: extra.local || {} };
 }
-export function resolveVar(name, ctx) {
-  if (ctx.local && Object.prototype.hasOwnProperty.call(ctx.local, name)) return { value: String(ctx.local[name]), scope: 'Local' };
-  if (ctx.data && Object.prototype.hasOwnProperty.call(ctx.data, name)) return { value: String(ctx.data[name]), scope: 'Data' };
-  const env = activeEnv();
-  const find = (rows) => rows && rows.find((r) => r.enabled !== false && r.key === name);
-  let r;
-  if (env && (r = find(env.vars))) return { value: curVal(r), scope: 'Environment', row: r, owner: env };
-  if (ctx.col && (r = find(ctx.col.vars))) return { value: curVal(r), scope: 'Collection', row: r, owner: ctx.col };
-  if ((r = find(ws().globals))) return { value: curVal(r), scope: 'Global', row: r, owner: 'globals' };
-  return null;
-}
-const DYN = {
-  $guid: () => crypto.randomUUID(), $randomUUID: () => crypto.randomUUID(),
-  $timestamp: () => String(Math.floor(Date.now() / 1000)), $isoTimestamp: () => new Date().toISOString(),
-  $randomInt: () => String(Math.floor(Math.random() * 1001)),
-  $randomFirstName: () => pick(['Ali', 'Vali', 'Aziz', 'Dilnoza', 'Madina', 'Jasur', 'Nodira', 'Bekzod', 'Sardor', 'Malika']),
-  $randomLastName: () => pick(['Karimov', 'Rahimova', 'Toshmatov', 'Yusupova', 'Aliyev', 'Saidova']),
-  $randomEmail: () => `user${Math.floor(Math.random() * 100000)}@example.com`,
-  $randomPhoneNumber: () => '+99890' + String(Math.floor(1000000 + Math.random() * 8999999)),
-  $randomBoolean: () => String(Math.random() < 0.5),
-  $randomCity: () => pick(['Tashkent', 'Samarkand', 'Bukhara', 'Andijan', 'Namangan', 'Fergana']),
-  $randomWord: () => pick(['alpha', 'bravo', 'delta', 'echo', 'kilo', 'lima', 'sierra']),
-  $randomColor: () => pick(['red', 'green', 'blue', 'orange', 'purple']),
-  $randomPassword: () => Math.random().toString(36).slice(2, 12),
-  $randomPrice: () => (Math.random() * 1000).toFixed(2),
-};
-function pick(a) { return a[Math.floor(Math.random() * a.length)]; }
-export const dynamicVarNames = Object.keys(DYN);
-
-export function substitute(str, ctx) {
-  if (str == null) return '';
-  return String(str).replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (m, name) => {
-    if (name[0] === '$' && DYN[name]) return DYN[name]();
-    const r = resolveVar(name, ctx);
-    return r ? r.value : m;
-  });
-}
+const scopesOf = (ctx) => ({ local: ctx.local, data: ctx.data, col: ctx.col, env: activeEnv(), globals: ws().globals });
+export const resolveVar = (name, ctx) => resolveIn(name, scopesOf(ctx));
+export const substitute = (str, ctx) => (str != null && String(str).includes('{{') ? substituteIn(str, scopesOf(ctx)) : str == null ? '' : String(str));
 /** Avtokomplit uchun hamma ko'rinadigan o'zgaruvchilar */
 export function listVars(ctx) {
   const out = new Map();

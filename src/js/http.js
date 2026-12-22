@@ -1,11 +1,11 @@
 // So'rovni qurish, yuborish (skriptlar bilan), cURL import va kod generatsiya
-import { invoke, uid, utf8ToB64, bus, clone } from './util.js';
+import { invoke, uid, utf8ToB64, bus, clone, APP_VERSION } from './util.js';
 import { S, substitute, effectiveAuth, syncParamsFromUrl, newRequest, kv, makeVarCtx } from './store.js';
-import { runScript } from './sandbox.js';
+import { ScriptSession } from './sandbox.js';
 
 export const RAW_TYPES = { text: 'Text', javascript: 'JavaScript', json: 'JSON', html: 'HTML', xml: 'XML' };
 export const RAW_CT = { json: 'application/json', text: 'text/plain', xml: 'application/xml', html: 'text/html', javascript: 'application/javascript' };
-export const USER_AGENT = 'NeoPostRuntime/2.0.1';
+export const USER_AGENT = `NeoPostRuntime/${APP_VERSION}`;
 
 /** Postman'dagi "hidden headers" — avtomatik qo'shiladigan headerlar */
 export function autoHeaders(req, chain, ctx) {
@@ -50,7 +50,7 @@ export function buildPayload(req, ctx, chain) {
   const sub = (s) => substitute(s, ctx);
   let url = sub(req.url || '');
   for (const p of req.pathVars || []) {
-    url = url.replace(new RegExp(`/:${p.key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=/|\\?|#|$)`, 'g'), '/' + sub(p.value));
+    url = url.replace(new RegExp(`/:${p.key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=/|\\?|#|$)`, 'g'), () => '/' + sub(p.value));
   }
   url = normalizeUrl(url);
   const headers = req.headers.filter((x) => x.enabled !== false && x.key.trim()).map((x) => ({ key: sub(x.key), value: sub(x.value) }));
@@ -87,14 +87,21 @@ export function buildPayload(req, ctx, chain) {
     followRedirects: set.followRedirects !== false && S.settings.followRedirects,
     verifySsl: set.verifySsl != null ? set.verifySsl : S.settings.verifySsl,
     maxRedirects: S.settings.maxRedirects,
+    proxy: sub(S.settings.proxy || ''),
   };
 }
 
+const CANCELLED = 'Request cancelled';
 /** Haqiqiy HTTP yuborish (Rust). Brauzerda sinash uchun fetch zaxirasi. */
-export async function httpSend(p) {
-  if (invoke) return invoke('send_request', { req: p });
+export async function httpSend(p, signal) {
+  if (signal && signal.aborted) throw new Error(CANCELLED);
+  if (invoke) {
+    const stop = () => invoke('cancel_request', { id: p.id });
+    if (signal) signal.addEventListener('abort', stop, { once: true });
+    try { return await invoke('send_request', { req: p }); } finally { if (signal) signal.removeEventListener('abort', stop); }
+  }
   const t0 = performance.now();
-  const init = { method: p.method, headers: {} };
+  const init = { method: p.method, headers: {}, signal };
   p.headers.forEach((x) => { if (!/^(user-agent|cache-control)$/i.test(x.key)) init.headers[x.key] = x.value; });
   if (p.body.mode === 'raw') init.body = p.body.content;
   else if (p.body.mode === 'urlencoded') init.body = new URLSearchParams(p.body.fields.map((f) => [f.key, f.value]));
@@ -109,7 +116,30 @@ export async function httpSend(p) {
     timeMs: Math.round(t2 - t0), ttfbMs: Math.round(t1 - t0), downloadMs: Math.round(t2 - t1), finalUrl: res.url, httpVersion: 'HTTP/1.1', remoteAddr: '', sentBodySize: 0,
   };
 }
-export function cancelHttp(id) { if (invoke && id) invoke('cancel_request', { id }); }
+
+/** OAuth 2.0 access token olish (client credentials / password) */
+export async function fetchOAuthToken(a, ctx) {
+  const sub = (k) => substitute(a[k] || '', ctx).trim();
+  const r = newRequest('OAuth token');
+  r.method = 'POST'; r.url = sub('oauthTokenUrl');
+  if (!r.url) throw new Error('Access Token URL is required');
+  r.auth.type = 'noauth';
+  const f = [['grant_type', a.oauthGrant === 'password' ? 'password' : 'client_credentials']];
+  if (a.oauthGrant === 'password') f.push(['username', sub('oauthUser')], ['password', substitute(a.oauthPass || '', ctx)]);
+  if (sub('oauthScope')) f.push(['scope', sub('oauthScope')]);
+  const id = sub('oauthClientId'); const secret = sub('oauthClientSecret');
+  if (a.oauthClientAuth === 'body') { if (id) f.push(['client_id', id]); if (secret) f.push(['client_secret', secret]); } else if (id) r.headers.push(kv('Authorization', 'Basic ' + utf8ToB64(`${encodeURIComponent(id)}:${encodeURIComponent(secret)}`)));
+  r.headers.push(kv('Accept', 'application/json'));
+  const payload = buildPayload(r, ctx, []);
+  payload.body = { mode: 'urlencoded', fields: f.map(([key, value]) => ({ key, value })) };
+  const log = (x) => bus.emit('console', { kind: 'request', payload, ts: Date.now(), ...x });
+  let res;
+  try { res = await httpSend(payload); } catch (e) { const error = String((e && e.message) || e); log({ error }); throw new Error(error); }
+  log({ response: res });
+  let j = null; try { j = JSON.parse(res.body); } catch { /* json emas */ }
+  if (!j || !j.access_token) throw new Error((j && (j.error_description || j.error)) || `Server returned ${res.status} without access_token`);
+  return { token: j.access_token, type: j.token_type || '', expiresIn: j.expires_in };
+}
 
 /** pm.sendRequest uchun obyekt/URL dan payload */
 function payloadFromScriptOpt(opt, ctx) {
@@ -133,9 +163,15 @@ function payloadFromScriptOpt(opt, ctx) {
 /**
  * To'liq bajarish zanjiri (Postman tartibida):
  * Collection pre → Folder pre → Request pre → HTTP → Collection test → Folder test → Request test
- * opts: {req, chain, node(id), data, local, iteration, iterationCount, runner, onStart(payload)}
+ * opts: {req, chain, nodeId, data, local, iteration, iterationCount, signal(AbortSignal), scripts(ScriptSession)}
  */
 export async function executeRequest(opts) {
+  // Runner bitta kolleksiya uchun bitta sessiya beradi — har so'rovda yangi Worker ochilmaydi
+  if (opts.scripts) return runChain(opts, opts.scripts);
+  const scripts = new ScriptSession(opts.signal);
+  try { return await runChain(opts, scripts); } finally { scripts.dispose(); }
+}
+async function runChain(opts, scripts) {
   const req = clone(opts.req);
   const chain = opts.chain || [];
   const ctx = makeVarCtx(chain[0], { data: opts.data, local: opts.local || {} });
@@ -144,7 +180,7 @@ export async function executeRequest(opts) {
   const result = { tests, scriptErrors: [], payload: null, response: null, error: null, skipped: false };
   let skip = false;
   const runner = { setNext: (n) => { result.nextRequest = n; }, skip: () => { skip = true; } };
-  const sendRequest = async (o) => { const p = payloadFromScriptOpt(o, ctx); const res = await httpSend(p); bus.emit('console', { kind: 'request', payload: p, response: res, ts: Date.now(), viaScript: true }); return res; };
+  const sendRequest = async (o) => { const p = payloadFromScriptOpt(o, ctx); const res = await httpSend(p, opts.signal); bus.emit('console', { kind: 'request', payload: p, response: res, ts: Date.now(), viaScript: true }); return res; };
 
   // pre-request
   const preSrc = { name: req.name, method: req.method, url: req.url, headers: req.headers, body: req.body };
@@ -152,7 +188,8 @@ export async function executeRequest(opts) {
   for (const n of owners) {
     const code = n.scripts && n.scripts.pre;
     if (!code || !code.trim()) continue;
-    const r = await runScript({ event: 'prerequest', code, source: n.isReq ? req.name : n.name, request: preSrc, response: null, ctx, tests, info, runner, sendRequest });
+    const r = await scripts.run({ event: 'prerequest', code, source: n.isReq ? req.name : n.name, request: preSrc, response: null, ctx, tests, info, runner, sendRequest });
+    if (r.cancelled) { result.error = CANCELLED; result.cancelled = true; return result; }
     if (r.error) { result.scriptErrors.push(r.error); result.error = r.error; result.phase = 'prerequest'; return result; }
     if (skip) { result.skipped = true; return result; }
   }
@@ -160,11 +197,11 @@ export async function executeRequest(opts) {
 
   const payload = buildPayload(req, ctx, chain);
   result.payload = payload;
-  if (opts.onStart) opts.onStart(payload);
   try {
-    result.response = await httpSend(payload);
+    result.response = await httpSend(payload, opts.signal);
   } catch (e) {
-    result.error = typeof e === 'string' ? e : (e && e.message) || String(e);
+    result.error = opts.signal && opts.signal.aborted ? CANCELLED : typeof e === 'string' ? e : (e && e.message) || String(e);
+    result.cancelled = result.error === CANCELLED;
     bus.emit('console', { kind: 'request', payload, error: result.error, ts: Date.now() });
     return result;
   }
@@ -175,7 +212,8 @@ export async function executeRequest(opts) {
   for (const n of owners) {
     const code = n.scripts && n.scripts.post;
     if (!code || !code.trim()) continue;
-    const r = await runScript({ event: 'test', code, source: n.isReq ? req.name : n.name, request: postSrc, response: result.response, ctx, tests, info, runner, sendRequest });
+    const r = await scripts.run({ event: 'test', code, source: n.isReq ? req.name : n.name, request: postSrc, response: result.response, ctx, tests, info, runner, sendRequest });
+    if (r.cancelled) break;
     if (r.error) result.scriptErrors.push(r.error);
   }
   result.ctx = ctx;
@@ -366,6 +404,7 @@ export function errorHint(msg) {
   if (m.includes('10061') || m.includes('connection refused') || m.includes('actively refused') || m.includes('econnrefused')) return ['Could not connect to the server', 'Server ishlamayapti yoki port noto\'g\'ri. Server yoqilganini (masalan, python manage.py runserver) va manzildagi portni tekshiring.'];
   if (m.includes('dns') || m.includes('11001') || m.includes('no such host') || m.includes('failed to lookup') || m.includes('enotfound')) return ['Could not resolve host', 'Domen topilmadi. URL\'da xato yo\'qligini va internet ulanganini tekshiring.'];
   if (m.includes('timed out') || m.includes('timeout')) return ['Request timed out', 'Server javob bermadi. Settings\'da timeout\'ni oshiring yoki server ishini tekshiring.'];
+  if (m.includes('proxy')) return ['Proxy error', 'Proksiga ulanib bo\'lmadi. Settings → Proxy manzilini tekshiring yoki bo\'sh qoldiring.'];
   if (m.includes('certificate') || m.includes('ssl') || m.includes('tls')) return ['SSL Error', 'SSL sertifikat xatosi. Lokal server bo\'lsa: Settings → "SSL certificate verification" ni o\'chiring.'];
   if (m.includes('relative url') || m.includes('invalid url') || m.includes('builder error') || m.includes('empty host')) return ['Invalid URL', 'URL noto\'g\'ri yozilgan. Masalan: http://127.0.0.1:8000/api/users'];
   if (m.includes('failed to fetch')) return ['Could not send request', 'Brauzer rejimida CORS cheklovi. Desktop ilovada bunday cheklov yo\'q.'];
